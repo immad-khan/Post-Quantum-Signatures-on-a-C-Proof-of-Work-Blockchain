@@ -15,6 +15,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 find_package(OpenSSL 3.0 REQUIRED)
 
 add_library(pqc_core
+    src/block.cpp
     src/block_header.cpp
     src/chain_params.cpp
     src/crypto/sha256.cpp
@@ -68,6 +69,7 @@ if(BUILD_TESTING)
 
 add_executable(pqc_tests
     tests/unit/block_header_test.cpp
+    tests/unit/block_test.cpp
     tests/unit/chain_params_test.cpp
     tests/unit/merkle_test.cpp
     tests/unit/pow_test.cpp
