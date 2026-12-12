@@ -1,11 +1,13 @@
 #include "pqc/blockchain.hpp"
 
 #include "pqc/genesis.hpp"
+#include "pqc/difficulty.hpp"
 #include "pqc/pow.hpp"
 #include "pqc/subsidy.hpp"
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -99,6 +101,27 @@ Blockchain::Blockchain(ChainParameters parameters)
             "Blockchain halving interval cannot be zero");
     }
 
+    if (parameters_.difficulty_adjustment_interval == 0 ||
+        parameters_.target_block_time_seconds == 0) {
+        throw std::invalid_argument(
+            "Difficulty interval and target block time must be nonzero");
+    }
+
+    const auto initial_target =
+        decode_compact_target(parameters_.initial_difficulty_bits);
+    const auto pow_limit =
+        decode_compact_target(parameters_.pow_limit_bits);
+
+    if (!initial_target || !pow_limit) {
+        throw std::invalid_argument(
+            "Initial difficulty or proof-of-work limit is invalid");
+    }
+
+    if (*initial_target > *pow_limit) {
+        throw std::invalid_argument(
+            "Initial target exceeds the proof-of-work limit");
+    }
+
     Block genesis = create_genesis_block(parameters_);
 
     const auto error = validate_block_contents(genesis);
@@ -166,8 +189,7 @@ BlockError Blockchain::connect_block(
         return BlockError::kWrongPreviousHash;
     }
 
-    if (block.header.difficulty_bits !=
-        tip().header.difficulty_bits) {
+    if (block.header.difficulty_bits != expected_difficulty()) {
         return BlockError::kUnexpectedDifficulty;
     }
 
@@ -241,6 +263,47 @@ const Block& Blockchain::block_at(std::size_t height) const {
 
 const ChainParameters& Blockchain::parameters() const noexcept {
     return parameters_;
+}
+
+std::uint32_t Blockchain::expected_difficulty() const {
+    const auto next_height =
+        static_cast<std::uint64_t>(blocks_.size());
+    const auto interval =
+        static_cast<std::uint64_t>(parameters_.difficulty_adjustment_interval);
+
+    if (next_height % interval != 0) {
+        return tip().header.difficulty_bits;
+    }
+
+    if (parameters_.target_block_time_seconds >
+        std::numeric_limits<std::uint64_t>::max() / interval) {
+        throw std::overflow_error(
+            "Expected difficulty timespan overflows uint64");
+    }
+
+    const auto expected_timespan =
+        parameters_.target_block_time_seconds * interval;
+    const auto first_index =
+        static_cast<std::size_t>(next_height - interval);
+    const auto last_index =
+        static_cast<std::size_t>(next_height - 1);
+    const auto first_time = blocks_[first_index].header.timestamp;
+    const auto last_time = blocks_[last_index].header.timestamp;
+    const auto actual_timespan =
+        last_time >= first_time ? last_time - first_time : 0;
+
+    const auto adjusted = calculate_retargeted_difficulty(
+        tip().header.difficulty_bits,
+        actual_timespan,
+        expected_timespan,
+        parameters_.pow_limit_bits);
+
+    if (!adjusted) {
+        throw std::logic_error(
+            "Unable to calculate the next difficulty target");
+    }
+
+    return *adjusted;
 }
 
 std::size_t Blockchain::utxo_size() const noexcept {
