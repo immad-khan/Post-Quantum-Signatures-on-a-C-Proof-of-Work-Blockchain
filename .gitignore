@@ -1,0 +1,22 @@
+# Build output
+/build/
+/cmake-build-*/
+/out/
+
+# Editor files
+.vscode/
+.idea/
+*.user
+
+# Generated files
+compile_commands.json
+*.log
+
+# Local secrets
+.env
+.env.*
+!.env.example
+
+# OS files
+.DS_Store
+Thumbs.db
