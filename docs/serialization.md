@@ -301,3 +301,32 @@ will be implemented later.
 
 Genesis mining uses the easy development difficulty. It demonstrates block
 construction and proof of work, not production chain security.
+
+# In-Memory Active Chain
+
+The blockchain starts with the deterministic demonstration genesis block at
+height zero. Blocks are stored in memory in active-chain order.
+
+The current block-connection checks are:
+
+1. Header version is 1.
+2. The block contains at least one transaction.
+3. The first transaction has the structural coinbase form.
+4. No later transaction has the structural coinbase form.
+5. The transaction IDs reproduce the header's Merkle root.
+6. The header has valid proof of work.
+7. The previous-block hash identifies the current active-chain tip.
+8. The child uses the same difficulty as its parent.
+
+Difficulty is temporarily fixed. Retargeting will replace this rule later.
+
+A failed connection does not modify the active chain.
+
+The current checks are deliberately incomplete. They do not yet establish
+transaction validity. In particular, signatures, UTXO existence, double
+spends, input/output values, subsidy amounts, maturity, timestamps, and block
+size are not validated by this component.
+
+Forks, reorganizations, accumulated-work comparison, networking, and disk
+persistence are also later milestones. Restarting the executable currently
+recreates the demonstration chain from genesis.
