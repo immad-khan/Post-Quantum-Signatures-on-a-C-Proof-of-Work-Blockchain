@@ -19,6 +19,7 @@ add_library(pqc_core
     src/block_header.cpp
     src/chain_params.cpp
     src/crypto/sha256.cpp
+    src/genesis.cpp
     src/merkle.cpp
     src/pow.cpp
     src/serialization.cpp
@@ -71,6 +72,7 @@ add_executable(pqc_tests
     tests/unit/block_header_test.cpp
     tests/unit/block_test.cpp
     tests/unit/chain_params_test.cpp
+    tests/unit/genesis_test.cpp
     tests/unit/merkle_test.cpp
     tests/unit/pow_test.cpp
     tests/unit/serialization_test.cpp
