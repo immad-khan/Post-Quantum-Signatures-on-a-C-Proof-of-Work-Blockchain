@@ -38,6 +38,8 @@ struct TransactionOutput {
     bool operator==(const TransactionOutput&) const = default;
 };
 
+class ByteReader;
+
 struct Transaction {
     std::uint32_t version = 1;
     SchemeId scheme_id = SchemeId::kSecp256k1;
@@ -51,6 +53,10 @@ struct Transaction {
     // Canonical transaction-ID encoding.
     // Signature lengths and signature bytes are omitted.
     [[nodiscard]] Bytes serialize_for_txid() const;
+
+    // Reads one transaction from a larger message and advances the reader.
+    // Used by composite formats such as Block.
+    [[nodiscard]] static Transaction decode(ByteReader& reader);
 
     // Decodes exactly one full transaction.
     // This performs structural decoding, not semantic validation.
