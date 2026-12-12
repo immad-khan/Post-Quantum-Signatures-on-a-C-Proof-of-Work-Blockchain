@@ -202,3 +202,102 @@ validity, transaction validity, coinbase correctness, or chain validity.
 
 An empty transaction list can be structurally decoded for parser testing.
 Semantic block validation will reject an empty block later.
+
+## Transactions
+
+### Signature scheme identifiers
+
+| Scheme | Serialized value |
+|---|---:|
+| secp256k1 | 1 |
+| ML-DSA-44 | 2 |
+| Falcon-512 | 3 |
+| SLH-DSA-SHA2-128s | 4 |
+| Hybrid secp256k1 + ML-DSA-44 | 5 |
+
+Unknown scheme identifiers may be structurally decoded but must be rejected
+during semantic validation.
+
+### Full transaction encoding
+
+All integers are little-endian.
+
+| Field | Encoding |
+|---|---|
+| Version | uint32 |
+| Scheme identifier | uint8 |
+| Input count | uint32 |
+| Inputs | See below |
+| Output count | uint32 |
+| Outputs | See below |
+| Lock time | uint32 |
+
+Each input contains:
+
+| Field | Encoding |
+|---|---|
+| Previous transaction ID | 32 raw bytes |
+| Previous output index | uint32 |
+| Public-key length | uint32 |
+| Public key | Raw bytes |
+| Signature length | uint32 |
+| Signature | Raw bytes |
+
+Each output contains:
+
+| Field | Encoding |
+|---|---|
+| Value in base units | uint64 |
+| Address, currently a public-key hash | 32 raw bytes |
+
+### Transaction IDs
+
+The transaction ID is SHA256d of the transaction encoding with every
+signature-length field and signature byte sequence omitted.
+
+Public keys, outpoints, outputs, values, lock time, version, and scheme ID
+remain committed by the transaction ID.
+
+Structural decoding does not prove that a transaction is valid. Signature
+verification, coinbase rules, value checks, UTXO checks, size limits, and
+double-spend prevention are separate validation steps.
+
+## Coinbase transactions
+
+A coinbase transaction currently has:
+
+- Version 1
+- One input
+- A previous transaction ID consisting of 32 zero bytes
+- Previous output index `0xffffffff`
+- Empty public-key and signature fields
+- One or more outputs
+- Lock time 0
+
+The null previous output identifies a coinbase structurally. Full block
+validation will later enforce that the first transaction is the only
+coinbase and that its subsidy and fees are correct.
+
+## Genesis block
+
+Genesis format version 1 uses:
+
+- Header version 1
+- Previous block hash: 32 zero bytes
+- Timestamp: 1,700,000,000 Unix seconds
+- Initial difficulty from the demonstration chain parameters
+- One coinbase transaction
+- Coinbase value: the initial block subsidy
+- Merkle root: the coinbase transaction ID
+- Nonce: found by deterministic mining starting at zero
+
+The genesis destination is:
+
+    SHA-256("pqc-blockchain-lab:genesis-destination:v1")
+
+This is a deterministic demonstration destination, not a wallet address with
+a currently available private key. Wallet-controlled mining destinations
+will be implemented later.
+
+Genesis mining uses the easy development difficulty. It demonstrates block
+construction and proof of work, not production chain security.
