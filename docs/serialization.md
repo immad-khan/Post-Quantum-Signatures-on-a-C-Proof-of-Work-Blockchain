@@ -324,7 +324,7 @@ The current block-connection checks are:
 5. The transaction IDs reproduce the header's Merkle root.
 6. The header has valid proof of work.
 7. The previous-block hash identifies the current active-chain tip.
-8. The child uses the same difficulty as its parent.
+8. The child uses `expected_difficulty()` for the next active-chain height.
 9. The coinbase output total is at most the height-dependent subsidy plus
    the actual fees supplied by the block's regular transactions.
 10. The serialized block size does not exceed the configured limit.
@@ -332,8 +332,6 @@ The current block-connection checks are:
     to the previous 11 active-chain blocks.
 12. The block timestamp is no more than 7,200 seconds ahead of the supplied
     validation time. Equality with this future limit is accepted.
-
-Difficulty is temporarily fixed. Retargeting will replace this rule later.
 
 A failed connection does not modify the active chain.
 
