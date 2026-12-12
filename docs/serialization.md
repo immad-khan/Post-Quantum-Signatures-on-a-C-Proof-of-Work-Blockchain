@@ -177,3 +177,28 @@ remain committed by the transaction ID.
 Structural decoding does not prove that a transaction is valid. Signature
 verification, coinbase rules, value checks, UTXO checks, size limits, and
 double-spend prevention are separate validation steps.
+
+## Blocks
+
+A block is encoded as:
+
+| Field | Encoding |
+|---|---|
+| Block header | Exactly 88 bytes |
+| Transaction count | uint32 little-endian |
+| Transactions | Full transaction encodings, concatenated in order |
+
+Transactions have no additional length prefix because their counts and
+length-delimited fields make them self-delimiting.
+
+The block ID is the block header hash: SHA256d of the 88-byte header.
+
+The header's Merkle root is calculated from the transaction IDs in their
+serialized block order. Full transaction signatures do not directly affect
+transaction IDs under the current transaction-ID rule.
+
+Block decoding is structural only. It does not establish proof-of-work
+validity, transaction validity, coinbase correctness, or chain validity.
+
+An empty transaction list can be structurally decoded for parser testing.
+Semantic block validation will reject an empty block later.
