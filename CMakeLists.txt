@@ -20,6 +20,7 @@ add_library(pqc_core
     src/blockchain.cpp
     src/chain_params.cpp
     src/crypto/sha256.cpp
+    src/difficulty.cpp
     src/genesis.cpp
     src/merkle.cpp
     src/pow.cpp
@@ -75,6 +76,7 @@ add_executable(pqc_tests
     tests/unit/block_header_test.cpp
     tests/unit/block_test.cpp
     tests/unit/blockchain_test.cpp
+    tests/unit/difficulty_test.cpp
     tests/unit/genesis_test.cpp
     tests/unit/merkle_test.cpp
     tests/unit/pow_test.cpp
