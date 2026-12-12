@@ -57,6 +57,9 @@ public:
     [[nodiscard]] const Block& block_at(std::size_t height) const;
     [[nodiscard]] const ChainParameters& parameters() const noexcept;
 
+    // Expected compact difficulty for the next active-chain block.
+    [[nodiscard]] std::uint32_t expected_difficulty() const;
+
     [[nodiscard]] std::size_t utxo_size() const noexcept;
 
     // The returned pointer is invalidated by subsequent chain mutations.
