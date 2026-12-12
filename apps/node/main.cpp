@@ -21,7 +21,7 @@ pqc::Block mine_child(const pqc::Blockchain& chain) {
         parent.header.timestamp +
         parameters.target_block_time_seconds;
     block.header.difficulty_bits =
-        parent.header.difficulty_bits;
+        chain.expected_difficulty();
 
     block.transactions.push_back(
         pqc::make_coinbase_transaction(
