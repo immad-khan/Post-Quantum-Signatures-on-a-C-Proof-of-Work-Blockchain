@@ -1,53 +1,79 @@
-#include "pqc/chain_params.hpp"
+#include "pqc/blockchain.hpp"
 #include "pqc/crypto/sha256.hpp"
 #include "pqc/genesis.hpp"
 #include "pqc/pow.hpp"
 
+#include <cstdint>
 #include <exception>
 #include <iostream>
+#include <stdexcept>
+
+namespace {
+
+pqc::Block mine_child(const pqc::Blockchain& chain) {
+    pqc::Block block;
+    const auto& parent = chain.tip();
+    const auto& parameters = chain.parameters();
+
+    block.header.version = 1;
+    block.header.previous_hash = parent.hash();
+    block.header.timestamp =
+        parent.header.timestamp +
+        parameters.target_block_time_seconds;
+    block.header.difficulty_bits =
+        parent.header.difficulty_bits;
+
+    block.transactions.push_back(
+        pqc::make_coinbase_transaction(
+            parameters.initial_block_subsidy,
+            pqc::genesis_destination()));
+
+    block.header.merkle_root = block.computed_merkle_root();
+
+    const auto mined = pqc::mine_block_header(
+        block.header,
+        1'000'000);
+
+    if (!mined) {
+        throw std::runtime_error("Child-block mining failed");
+    }
+
+    block.header = *mined;
+    return block;
+}
+
+} // namespace
 
 int main() {
     try {
-        const auto parameters = pqc::demo_chain_parameters();
-        const auto genesis = pqc::create_genesis_block(parameters);
-
-        const auto& coinbase = genesis.transactions.front();
-        const auto encoded = genesis.serialize();
-        const auto decoded = pqc::Block::deserialize(encoded);
-
-        const bool pow_valid =
-            pqc::has_valid_proof_of_work(genesis.header);
-
-        const bool merkle_valid =
-            genesis.has_valid_merkle_root();
-
-        const bool round_trip_valid = decoded == genesis;
+        pqc::Blockchain chain;
 
         std::cout << "PQC Blockchain Lab\n";
-        std::cout << "Deterministic genesis block\n\n";
+        std::cout << "Genesis height: " << chain.height() << '\n';
+        std::cout << "Genesis hash: "
+                  << pqc::to_hex(chain.tip().hash()) << "\n\n";
 
-        std::cout << "Block hash: "
-                  << pqc::to_hex(genesis.hash()) << '\n';
-        std::cout << "Nonce: "
-                  << genesis.header.nonce << '\n';
-        std::cout << "Transactions: "
-                  << genesis.transactions.size() << '\n';
-        std::cout << "Coinbase transaction ID: "
-                  << pqc::to_hex(coinbase.id()) << '\n';
-        std::cout << "Coinbase value (base units): "
-                  << coinbase.outputs.front().value << '\n';
-        std::cout << "Serialized block size: "
-                  << encoded.size() << " bytes\n";
-        std::cout << "Merkle root valid: "
-                  << (merkle_valid ? "true" : "false") << '\n';
-        std::cout << "Proof of work valid: "
-                  << (pow_valid ? "true" : "false") << '\n';
-        std::cout << "Serialization round trip valid: "
-                  << (round_trip_valid ? "true" : "false") << '\n';
+        std::cout << "Mining a child block...\n";
 
-        return pow_valid && merkle_valid && round_trip_valid ? 0 : 2;
+        const auto child = mine_child(chain);
+        const auto result = chain.connect_block(child);
+
+        if (result != pqc::BlockError::kNone) {
+            std::cerr << "Block rejected: "
+                      << pqc::block_error_message(result) << '\n';
+            return 2;
+        }
+
+        std::cout << "Block connected successfully\n";
+        std::cout << "Current height: " << chain.height() << '\n';
+        std::cout << "Current tip: "
+                  << pqc::to_hex(chain.tip().hash()) << '\n';
+        std::cout << "Tip nonce: "
+                  << chain.tip().header.nonce << '\n';
+
+        return 0;
     } catch (const std::exception& error) {
-        std::cerr << "Genesis creation failed: "
+        std::cerr << "Node demonstration failed: "
                   << error.what() << '\n';
         return 1;
     }
