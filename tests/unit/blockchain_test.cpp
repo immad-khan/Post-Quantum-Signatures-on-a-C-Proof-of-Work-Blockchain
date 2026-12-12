@@ -464,3 +464,48 @@ TEST(BlockchainTest, RejectsSerializedBlockAboveSizeLimit) {
     EXPECT_EQ(chain.height(), 0U);
     EXPECT_EQ(chain.utxo_size(), 1U);
 }
+
+TEST(BlockchainTest, AdjustsAndEnforcesDifficultyAtScheduledBoundary) {
+    const auto parameters = pqc::demo_chain_parameters();
+    pqc::Blockchain chain(parameters);
+    const auto initial_bits = chain.tip().header.difficulty_bits;
+
+    constexpr std::uint64_t validation_time =
+        pqc::kGenesisTimestamp + 100'000;
+
+    for (std::uint64_t height = 1; height < 20; ++height) {
+        auto block = make_child(chain.tip(), parameters, height);
+        block.header.timestamp = pqc::kGenesisTimestamp + height;
+        ASSERT_EQ(block.header.difficulty_bits, initial_bits);
+        remine(block);
+        ASSERT_EQ(
+            chain.connect_block(block, validation_time),
+            pqc::BlockError::kNone);
+    }
+
+    ASSERT_EQ(chain.height(), 19U);
+    const auto expected = pqc::calculate_retargeted_difficulty(
+        initial_bits,
+        19,
+        200,
+        parameters.pow_limit_bits);
+    ASSERT_TRUE(expected.has_value());
+    EXPECT_NE(*expected, initial_bits);
+    EXPECT_EQ(chain.expected_difficulty(), *expected);
+
+    auto stale = make_child(chain.tip(), parameters, 20);
+    stale.header.timestamp = pqc::kGenesisTimestamp + 20;
+    remine(stale);
+    EXPECT_EQ(
+        chain.connect_block(stale, validation_time),
+        pqc::BlockError::kUnexpectedDifficulty);
+    EXPECT_EQ(chain.height(), 19U);
+
+    auto adjusted = stale;
+    adjusted.header.difficulty_bits = *expected;
+    remine(adjusted);
+    EXPECT_EQ(
+        chain.connect_block(adjusted, validation_time),
+        pqc::BlockError::kNone);
+    EXPECT_EQ(chain.height(), 20U);
+}
