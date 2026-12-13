@@ -42,5 +42,5 @@ TEST(Sha256Test, DoubleHashOfEmptyInputMatchesKnownVector) {
     EXPECT_EQ(
         pqc::to_hex(digest),
         "5df6e0e2761359d30a8275058e299fcc"
-        "0381534545f55cf43e41983f5d4c");
+        "0381534545f55cf43e41983f5d4c9456");
 }
