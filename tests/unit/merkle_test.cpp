@@ -52,7 +52,7 @@ TEST(MerkleTest, EmptyInputReturnsZeroRoot) {
 }
 
 TEST(MerkleTest, SingleLeafIsReturnedUnchanged) {
-    const std::array leaves{make_id(0x10)};
+    const std::array<pqc::Hash256, 1> leaves{make_id(0x10)};
 
     EXPECT_EQ(
         pqc::calculate_merkle_root(leaves),
