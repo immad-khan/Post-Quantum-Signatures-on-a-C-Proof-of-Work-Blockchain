@@ -28,3 +28,29 @@ hexadecimal. No display-order reversal is performed.
 
 The difficulty-bits interpretation, proof-of-work checks, timestamp rules,
 and semantic block validation are implemented separately.
+
+## Merkle trees
+
+Merkle leaves are transaction IDs represented as raw 32-byte hash arrays.
+Leaves are not hashed again merely because they enter the tree.
+
+For each pair of nodes, the parent is:
+
+    SHA256d(left_hash || right_hash)
+
+The concatenation therefore contains exactly 64 bytes.
+
+If a level has an odd number of nodes, its final node is duplicated for the
+last pair. This process repeats until one node remains.
+
+Special cases:
+
+- Empty input returns 32 zero bytes. This is only a placeholder and does not
+  make a transactionless block valid.
+- One input returns that input unchanged.
+
+All hashes use their internal raw-byte order. No display-order reversal is
+performed.
+
+Block validation will later recompute the root from the block's transactions
+and require it to equal the Merkle root in the header.
