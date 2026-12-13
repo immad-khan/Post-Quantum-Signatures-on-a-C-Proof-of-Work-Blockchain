@@ -16,6 +16,7 @@ find_package(OpenSSL 3.0 REQUIRED)
 
 add_library(pqc_core
     src/block_header.cpp
+    src/chain_params.cpp
     src/crypto/sha256.cpp
     src/merkle.cpp
     src/pow.cpp
