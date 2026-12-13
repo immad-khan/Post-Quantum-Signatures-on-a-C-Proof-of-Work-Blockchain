@@ -5,7 +5,7 @@
 
 #include <cstdint>
 #include <iostream>
-using namespace std;
+
 int main() {
     const auto parameters = pqc::demo_chain_parameters();
 
