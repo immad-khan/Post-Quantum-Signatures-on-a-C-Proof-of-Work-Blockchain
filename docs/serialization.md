@@ -118,3 +118,62 @@ The initial difficulty is intentionally easy for development and tests.
 No genesis block is defined yet. Genesis will be added after coinbase and
 regular transactions can be serialized and committed through a Merkle root.
 The current node executable is only a deterministic header-mining demo.
+
+## Transactions
+
+### Signature scheme identifiers
+
+| Scheme | Serialized value |
+|---|---:|
+| secp256k1 | 1 |
+| ML-DSA-44 | 2 |
+| Falcon-512 | 3 |
+| SLH-DSA-SHA2-128s | 4 |
+| Hybrid secp256k1 + ML-DSA-44 | 5 |
+
+Unknown scheme identifiers may be structurally decoded but must be rejected
+during semantic validation.
+
+### Full transaction encoding
+
+All integers are little-endian.
+
+| Field | Encoding |
+|---|---|
+| Version | uint32 |
+| Scheme identifier | uint8 |
+| Input count | uint32 |
+| Inputs | See below |
+| Output count | uint32 |
+| Outputs | See below |
+| Lock time | uint32 |
+
+Each input contains:
+
+| Field | Encoding |
+|---|---|
+| Previous transaction ID | 32 raw bytes |
+| Previous output index | uint32 |
+| Public-key length | uint32 |
+| Public key | Raw bytes |
+| Signature length | uint32 |
+| Signature | Raw bytes |
+
+Each output contains:
+
+| Field | Encoding |
+|---|---|
+| Value in base units | uint64 |
+| Address, currently a public-key hash | 32 raw bytes |
+
+### Transaction IDs
+
+The transaction ID is SHA256d of the transaction encoding with every
+signature-length field and signature byte sequence omitted.
+
+Public keys, outpoints, outputs, values, lock time, version, and scheme ID
+remain committed by the transaction ID.
+
+Structural decoding does not prove that a transaction is valid. Signature
+verification, coinbase rules, value checks, UTXO checks, size limits, and
+double-spend prevention are separate validation steps.
