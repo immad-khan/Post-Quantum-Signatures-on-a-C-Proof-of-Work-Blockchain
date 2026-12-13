@@ -54,3 +54,48 @@ performed.
 
 Block validation will later recompute the root from the block's transactions
 and require it to equal the Merkle root in the header.
+
+## Compact difficulty targets
+
+The block header's `difficulty_bits` field uses a compact target encoding.
+
+Given `bits`:
+
+    exponent = bits >> 24
+    coefficient = bits & 0x007fffff
+
+The sign bit `0x00800000` is reserved and must be zero.
+
+If exponent <= 3:
+
+    target = coefficient >> (8 * (3 - exponent))
+
+Otherwise:
+
+    target = coefficient << (8 * (exponent - 3))
+
+A compact target is invalid if:
+
+- Its sign bit is set.
+- Its coefficient is zero.
+- Its decoded target is zero.
+- Its decoded target requires more than 256 bits.
+
+For example, `0x1d00ffff` decodes to the 32-byte big-endian value:
+
+    00000000ffff0000000000000000000000000000000000000000000000000000
+
+The raw SHA256d digest bytes are interpreted as one unsigned 256-bit
+big-endian integer. Proof of work is valid when:
+
+    header_hash <= decoded_target
+
+This is a project-specific protocol decision; no Bitcoin display-order or
+network compatibility is claimed.
+
+The value `0x2000ffff` is used only as an easy test difficulty. It requires
+approximately 8 bits of work and is not a final chain-security parameter.
+
+Mining starts at the header's supplied nonce and hashes at most the requested
+number of candidates. Difficulty adjustment and accumulated-work fork choice
+are separate later components.
