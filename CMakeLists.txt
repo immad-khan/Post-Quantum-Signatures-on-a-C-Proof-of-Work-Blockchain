@@ -16,6 +16,7 @@ find_package(OpenSSL 3.0 REQUIRED)
 
 add_library(pqc_core
     src/crypto/sha256.cpp
+    src/serialization.cpp
 )
 
 add_library(pqc::core ALIAS pqc_core)
@@ -63,6 +64,7 @@ if(BUILD_TESTING)
 
     add_executable(pqc_tests
         tests/unit/sha256_test.cpp
+        tests/unit/serialization_test.cpp
     )
 
     target_link_libraries(pqc_tests
