@@ -99,3 +99,22 @@ approximately 8 bits of work and is not a final chain-security parameter.
 Mining starts at the header's supplied nonce and hashes at most the requested
 number of candidates. Difficulty adjustment and accumulated-work fork choice
 are separate later components.
+
+## Demonstration chain parameters
+
+The initial local demonstration chain uses:
+
+- Chain ID: SHA-256 of `pqc-blockchain-lab:demo:v1`
+- Target block interval: 10 seconds
+- Difficulty adjustment interval: 20 blocks
+- Maximum block size: 1,000,000 bytes
+- Initial test difficulty: `0x2000ffff`
+- Initial subsidy: 5,000,000,000 base units
+- Halving interval: 10,000 blocks
+- Coinbase maturity: 10 blocks
+
+The initial difficulty is intentionally easy for development and tests.
+
+No genesis block is defined yet. Genesis will be added after coinbase and
+regular transactions can be serialized and committed through a Merkle root.
+The current node executable is only a deterministic header-mining demo.
