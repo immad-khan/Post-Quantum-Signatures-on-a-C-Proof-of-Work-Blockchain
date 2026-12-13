@@ -113,8 +113,7 @@ Bytes Transaction::serialize_for_txid() const {
     return serialize_transaction(*this, false);
 }
 
-Transaction Transaction::deserialize(std::span<const Byte> input) {
-    ByteReader reader{input};
+Transaction Transaction::decode(ByteReader& reader) {
     Transaction transaction;
 
     transaction.version = reader.read_u32_le();
@@ -178,6 +177,14 @@ Transaction Transaction::deserialize(std::span<const Byte> input) {
     }
 
     transaction.lock_time = reader.read_u32_le();
+
+    return transaction;
+}
+
+Transaction Transaction::deserialize(std::span<const Byte> input) {
+    ByteReader reader{input};
+
+    auto transaction = decode(reader);
     reader.require_empty();
 
     return transaction;
