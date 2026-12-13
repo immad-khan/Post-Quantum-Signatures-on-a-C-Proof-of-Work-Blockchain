@@ -81,7 +81,7 @@ TEST(BlockHeaderTest, EveryTruncatedEncodingIsRejected) {
             encoded.begin() + length);
 
         EXPECT_THROW(
-            pqc::BlockHeader::deserialize(truncated),
+            static_cast<void>(pqc::BlockHeader::deserialize(truncated)),
             std::out_of_range);
     }
 }
@@ -91,7 +91,7 @@ TEST(BlockHeaderTest, TrailingBytesAreRejected) {
     encoded.push_back(0x00);
 
     EXPECT_THROW(
-        pqc::BlockHeader::deserialize(encoded),
+        static_cast<void>(pqc::BlockHeader::deserialize(encoded)),
         std::invalid_argument);
 }
 
