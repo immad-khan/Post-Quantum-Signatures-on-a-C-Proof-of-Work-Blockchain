@@ -17,6 +17,7 @@ find_package(OpenSSL 3.0 REQUIRED)
 add_library(pqc_core
     src/block_header.cpp
     src/crypto/sha256.cpp
+    src/merkle.cpp
     src/serialization.cpp
 )
 add_library(pqc::core ALIAS pqc_core)
@@ -62,10 +63,12 @@ if(BUILD_TESTING)
 
     FetchContent_MakeAvailable(googletest)
 
-    add_executable(pqc_tests
-        tests/unit/sha256_test.cpp
-        tests/unit/serialization_test.cpp
-    )
+   add_executable(pqc_tests
+    tests/unit/block_header_test.cpp
+    tests/unit/merkle_test.cpp
+    tests/unit/serialization_test.cpp
+    tests/unit/sha256_test.cpp
+)
 
     target_link_libraries(pqc_tests
         PRIVATE
