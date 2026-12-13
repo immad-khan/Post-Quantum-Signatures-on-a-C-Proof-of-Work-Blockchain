@@ -1,15 +1,11 @@
 #pragma once
 
-#include <array>
-#include <cstddef>
-#include <cstdint>
+#include "pqc/types.hpp"
+
 #include <span>
 #include <string>
 
 namespace pqc {
-
-using Byte = std::uint8_t;
-using Hash256 = std::array<Byte, 32>;
 
 // Computes SHA-256 over the supplied bytes.
 Hash256 sha256(std::span<const Byte> data);
