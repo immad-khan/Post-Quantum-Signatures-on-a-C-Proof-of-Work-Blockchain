@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-
+using namespace std;
 namespace pqc {
 
 struct BlockHeader {
@@ -14,9 +14,9 @@ struct BlockHeader {
     std::uint32_t version = 1;
     Hash256 previous_hash{};
     Hash256 merkle_root{};
-    std::uint64_t timestamp = 0;
-    std::uint32_t difficulty_bits = 0;
-    std::uint64_t nonce = 0;
+    uint64_t timestamp = 0;
+    uint32_t difficulty_bits = 0;
+    uint64_t nonce = 0;
 
     // Produces the canonical 88-byte representation.
     [[nodiscard]] Bytes serialize() const;
