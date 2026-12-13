@@ -15,10 +15,10 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 find_package(OpenSSL 3.0 REQUIRED)
 
 add_library(pqc_core
+    src/block_header.cpp
     src/crypto/sha256.cpp
     src/serialization.cpp
 )
-
 add_library(pqc::core ALIAS pqc_core)
 
 target_include_directories(pqc_core
