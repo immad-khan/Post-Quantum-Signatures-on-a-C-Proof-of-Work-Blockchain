@@ -24,6 +24,7 @@ add_library(pqc_core
     src/merkle.cpp
     src/pow.cpp
     src/serialization.cpp
+    src/subsidy.cpp
     src/transaction.cpp
     src/utxo.cpp
 )
@@ -79,6 +80,7 @@ add_executable(pqc_tests
     tests/unit/pow_test.cpp
     tests/unit/serialization_test.cpp
     tests/unit/sha256_test.cpp
+    tests/unit/subsidy_test.cpp
     tests/unit/transaction_test.cpp
     tests/unit/utxo_test.cpp
 )
