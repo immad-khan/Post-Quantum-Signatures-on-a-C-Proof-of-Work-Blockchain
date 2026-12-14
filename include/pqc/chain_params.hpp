@@ -18,6 +18,8 @@ struct ChainParameters {
 
     // Easy difficulty for local development, not production security.
     uint32_t initial_difficulty_bits = 0x2000ffffU;
+    // Maximum permitted target: targets above this are considered too easy.
+    std::uint32_t pow_limit_bits = 0x207fffffU;
 
     uint64_t initial_block_subsidy = 5'000'000'000; // 50 coins
     uint32_t halving_interval = 10'000;
