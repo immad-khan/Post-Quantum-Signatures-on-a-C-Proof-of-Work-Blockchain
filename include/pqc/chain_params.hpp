@@ -14,6 +14,7 @@ struct ChainParameters {
     uint64_t target_block_time_seconds = 10;
     uint32_t difficulty_adjustment_interval = 20;
     uint32_t max_block_size_bytes = 1'000'000;
+    uint32_t max_future_block_time_seconds = 7'200;
 
     // Easy difficulty for local development, not production security.
     uint32_t initial_difficulty_bits = 0x2000ffffU;
