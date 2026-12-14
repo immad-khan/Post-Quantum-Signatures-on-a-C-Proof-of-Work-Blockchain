@@ -12,10 +12,16 @@ the spent output value, the scheme, and the chain ID.
 
 Coinbase inputs do not use this authorization process.
 
-The authorization component is currently standalone. It is not yet called by
-Blockchain or UtxoSet, so existing unsigned test transactions are not yet
-rejected by full block connection. Mandatory integration is the next
-milestone.
+Authorization is mandatory in UtxoSet::connect_block. Consequently,
+Blockchain rejects unsigned, forged, wrong-address, wrong-value, and
+wrong-chain regular transaction inputs as UTXO validation failures.
+
+Authorization uses the current working UTXO state. This includes outputs
+created earlier in the same block, so chained transactions are supported
+when every input is correctly signed.
+
+Coinbase inputs remain exempt because they create the block subsidy rather
+than spending an existing output.
 
 Only secp256k1 is currently implemented. Recognized PQ scheme identifiers
 return "unsupported" until their liboqs implementations are added.
