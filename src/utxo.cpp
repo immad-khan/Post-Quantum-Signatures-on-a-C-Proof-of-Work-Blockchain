@@ -2,7 +2,7 @@
 
 #include "pqc/genesis.hpp"
 
-#include <cstddef>
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <set>
@@ -10,22 +10,18 @@
 
 namespace pqc {
 namespace {
+constexpr std::uint64_t kMaxValue = std::numeric_limits<std::uint64_t>::max();
 
-constexpr std::uint64_t kMaxValue =
-    std::numeric_limits<std::uint64_t>::max();
-
-bool addition_would_overflow(
-    std::uint64_t current,
-    std::uint64_t addition) {
-    return current > kMaxValue - addition;
+bool addition_would_overflow(std::uint64_t a, std::uint64_t b) {
+    return a > kMaxValue - b;
 }
-
 } // namespace
 
 const char* utxo_error_message(UtxoError error) noexcept {
     switch (error) {
         case UtxoError::kNone: return "no error";
-        case UtxoError::kInvalidCoinbase: return "invalid coinbase arrangement";
+        case UtxoError::kEmptyBlock: return "block contains no transactions";
+        case UtxoError::kInvalidCoinbasePlacement: return "invalid coinbase placement";
         case UtxoError::kEmptyInputs: return "transaction has no inputs";
         case UtxoError::kEmptyOutputs: return "transaction has no outputs";
         case UtxoError::kDuplicateInput: return "transaction repeats an input";
@@ -72,26 +68,20 @@ UtxoError UtxoSet::validate_spend(
     std::set<OutPoint, OutPointLess> seen_inputs;
     for (const auto& input : transaction.inputs) {
         const auto& outpoint = input.previous_output;
-        if (!seen_inputs.insert(outpoint).second) {
-            return UtxoError::kDuplicateInput;
-        }
-
+        if (!seen_inputs.insert(outpoint).second) return UtxoError::kDuplicateInput;
         const auto iterator = coins_.find(outpoint);
         if (iterator == coins_.end()) return UtxoError::kMissingInput;
-
         const auto& coin = iterator->second;
         if (coin.coinbase &&
             (spending_height < coin.created_height ||
              spending_height - coin.created_height < coinbase_maturity)) {
             return UtxoError::kImmatureCoinbase;
         }
-
         if (addition_would_overflow(summary.input_value, coin.output.value)) {
             return UtxoError::kValueOverflow;
         }
         summary.input_value += coin.output.value;
     }
-
     if (summary.output_value > summary.input_value) {
         return UtxoError::kOutputsExceedInputs;
     }
@@ -110,99 +100,102 @@ UtxoError UtxoSet::add_outputs(
         }
         OutPoint outpoint{transaction_id, static_cast<std::uint32_t>(index)};
         if (contains(outpoint)) return UtxoError::kOutputAlreadyExists;
-        coins_.emplace(
-            outpoint,
-            Coin{transaction.outputs[index], height, coinbase});
+        coins_.emplace(outpoint, Coin{transaction.outputs[index], height, coinbase});
     }
     return UtxoError::kNone;
 }
 
-UtxoError UtxoSet::apply_block_in_place(
-    const Block& block,
+UtxoError UtxoSet::apply_transaction(
+    const Transaction& transaction,
     std::uint64_t height,
-    const ChainParameters& parameters) {
-    if (block.transactions.empty() ||
-        !is_coinbase_transaction(block.transactions.front())) {
-        return UtxoError::kInvalidCoinbase;
-    }
-    for (std::size_t i = 1; i < block.transactions.size(); ++i) {
-        if (is_coinbase_transaction(block.transactions[i])) {
-            return UtxoError::kInvalidCoinbase;
+    bool is_coinbase,
+    UtxoUndo& undo,
+    std::uint64_t& transaction_fee) {
+    transaction_fee = 0;
+
+    if (is_coinbase) {
+        if (!is_coinbase_transaction(transaction) || transaction.outputs.empty()) {
+            return UtxoError::kInvalidCoinbasePlacement;
         }
-    }
-
-    const auto& coinbase = block.transactions.front();
-    if (coinbase.outputs.empty()) return UtxoError::kEmptyOutputs;
-
-    std::set<Hash256> transaction_ids{coinbase.id()};
-    std::uint64_t coinbase_value = 0;
-    for (const auto& output : coinbase.outputs) {
-        if (output.value == 0) return UtxoError::kZeroOutputValue;
-        if (addition_would_overflow(coinbase_value, output.value)) {
-            return UtxoError::kValueOverflow;
+        for (const auto& output : transaction.outputs) {
+            if (output.value == 0) return UtxoError::kZeroOutputValue;
         }
-        coinbase_value += output.value;
+        const auto error = add_outputs(transaction, height, true);
+        if (error != UtxoError::kNone) return error;
+        for (std::size_t index = 0; index < transaction.outputs.size(); ++index) {
+            undo.created.push_back(OutPoint{
+                transaction.id(), static_cast<std::uint32_t>(index)});
+        }
+        return UtxoError::kNone;
     }
 
-    auto error = add_outputs(coinbase, height, true);
+    SpendSummary summary;
+    auto error = validate_spend(
+        transaction, height, coinbase_maturity_, summary);
     if (error != UtxoError::kNone) return error;
 
-    std::uint64_t total_fees = 0;
-    for (std::size_t i = 1; i < block.transactions.size(); ++i) {
-        const auto& transaction = block.transactions[i];
-        if (!transaction_ids.insert(transaction.id()).second) {
-            return UtxoError::kDuplicateTransaction;
+    for (const auto& input : transaction.inputs) {
+        const auto iterator = coins_.find(input.previous_output);
+        if (iterator == coins_.end()) return UtxoError::kMissingInput;
+        const auto created = std::find(
+            undo.created.begin(), undo.created.end(), input.previous_output);
+        if (created == undo.created.end()) {
+            undo.spent.emplace_back(iterator->first, iterator->second);
+        } else {
+            undo.created.erase(created);
         }
-
-        SpendSummary summary;
-        error = validate_spend(
-            transaction, height, coinbase_maturity_, summary);
-        if (error != UtxoError::kNone) return error;
-
-        for (const auto& input : transaction.inputs) {
-            coins_.erase(input.previous_output);
-        }
-        error = add_outputs(transaction, height, false);
-        if (error != UtxoError::kNone) return error;
-        if (addition_would_overflow(total_fees, summary.fee)) {
-            return UtxoError::kValueOverflow;
-        }
-        total_fees += summary.fee;
+        coins_.erase(iterator);
     }
 
-    if (coinbase_value > parameters.initial_block_subsidy ||
-        total_fees > kMaxValue - parameters.initial_block_subsidy ||
-        coinbase_value > parameters.initial_block_subsidy + total_fees) {
-        return UtxoError::kExcessiveCoinbase;
+    error = add_outputs(transaction, height, false);
+    if (error != UtxoError::kNone) return error;
+    for (std::size_t index = 0; index < transaction.outputs.size(); ++index) {
+        undo.created.push_back(OutPoint{
+            transaction.id(), static_cast<std::uint32_t>(index)});
     }
+    transaction_fee = summary.fee;
     return UtxoError::kNone;
 }
 
 UtxoError UtxoSet::connect_block(
     const Block& block,
     std::uint64_t height,
-    UtxoUndo& undo) {
-    UtxoSet candidate = *this;
-    ChainParameters parameters;
-    parameters.coinbase_maturity = coinbase_maturity_;
-
-    const auto error = candidate.apply_block_in_place(block, height, parameters);
-    if (error != UtxoError::kNone) {
-        undo = {};
-        return error;
+    UtxoUndo& undo,
+    std::uint64_t* total_fees) {
+    undo.clear();
+    if (total_fees) *total_fees = 0;
+    if (block.transactions.empty()) return UtxoError::kEmptyBlock;
+    if (!is_coinbase_transaction(block.transactions.front())) {
+        return UtxoError::kInvalidCoinbasePlacement;
     }
-
-    undo = {};
-    for (const auto& [outpoint, coin] : coins_) {
-        if (!candidate.contains(outpoint)) {
-            undo.spent.emplace_back(outpoint, coin);
+    for (std::size_t i = 1; i < block.transactions.size(); ++i) {
+        if (is_coinbase_transaction(block.transactions[i])) {
+            return UtxoError::kInvalidCoinbasePlacement;
         }
     }
-    for (const auto& [outpoint, coin] : candidate.coins_) {
-        static_cast<void>(coin);
-        if (!contains(outpoint)) undo.created.push_back(outpoint);
+
+    UtxoSet working = *this;
+    UtxoUndo working_undo;
+    std::uint64_t working_fees = 0;
+    std::set<Hash256> transaction_ids;
+    for (std::size_t i = 0; i < block.transactions.size(); ++i) {
+        if (!transaction_ids.insert(block.transactions[i].id()).second) {
+            return UtxoError::kDuplicateTransaction;
+        }
+
+        std::uint64_t transaction_fee = 0;
+        const auto error = working.apply_transaction(
+            block.transactions[i], height, i == 0,
+            working_undo, transaction_fee);
+        if (error != UtxoError::kNone) return error;
+        if (transaction_fee > kMaxValue - working_fees) {
+            return UtxoError::kValueOverflow;
+        }
+        working_fees += transaction_fee;
     }
-    *this = std::move(candidate);
+    *this = std::move(working);
+    undo = std::move(working_undo);
+    if (total_fees) *total_fees = working_fees;
     return UtxoError::kNone;
 }
 
@@ -220,7 +213,8 @@ UtxoError UtxoSet::apply_block(
     const ChainParameters& parameters) {
     UtxoSet candidate = *this;
     candidate.coinbase_maturity_ = parameters.coinbase_maturity;
-    const auto error = candidate.apply_block_in_place(block, height, parameters);
+    UtxoUndo undo;
+    const auto error = candidate.connect_block(block, height, undo);
     if (error == UtxoError::kNone) *this = std::move(candidate);
     return error;
 }
