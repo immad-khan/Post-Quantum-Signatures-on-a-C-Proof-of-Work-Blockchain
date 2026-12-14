@@ -17,9 +17,17 @@ inline constexpr std::uint64_t kGenesisTimestamp = 1'700'000'000;
 [[nodiscard]] bool is_coinbase_transaction(
     const Transaction& transaction) noexcept;
 
+[[nodiscard]] Bytes coinbase_height_commitment(
+    std::uint64_t height);
+
+[[nodiscard]] bool coinbase_has_height_commitment(
+    const Transaction& transaction,
+    std::uint64_t expected_height);
+
 [[nodiscard]] Transaction make_coinbase_transaction(
     std::uint64_t value,
-    const Hash256& destination);
+    const Hash256& destination,
+    std::uint64_t height = 0);
 
 // Fixed demonstration destination for the genesis coinbase.
 [[nodiscard]] Hash256 genesis_destination();
