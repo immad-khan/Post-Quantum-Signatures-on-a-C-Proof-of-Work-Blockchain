@@ -10,6 +10,9 @@ namespace pqc {
 struct ChainParameters {
     // Domain-separated identifier included in signed messages later.
     Hash256 chain_id{};
+    // Destination used by the deterministic genesis coinbase.
+    // Zero means use the built-in demonstration destination.
+    Hash256 genesis_destination_override{};
 
     uint64_t target_block_time_seconds = 10;
     uint32_t difficulty_adjustment_interval = 20;
