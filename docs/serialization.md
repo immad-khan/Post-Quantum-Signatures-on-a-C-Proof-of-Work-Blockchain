@@ -270,13 +270,21 @@ A coinbase transaction currently has:
 - One input
 - A previous transaction ID consisting of 32 zero bytes
 - Previous output index `0xffffffff`
-- Empty public-key and signature fields
+- Public-key field contains a 12-byte height commitment:
+
+      "PQCB" || uint64_little_endian(block_height)
+
+- Empty signature field
 - One or more outputs
 - Lock time 0
 
 The null previous output identifies a coinbase structurally. Full block
 validation will later enforce that the first transaction is the only
 coinbase and that its subsidy and fees are correct.
+
+Genesis uses height zero. Every subsequent block must commit to its actual
+height. This gives otherwise identical coinbase transactions different
+transaction IDs.
 
 ## Genesis block
 
