@@ -2,7 +2,9 @@
 
 #include "pqc/crypto/sha256.hpp"
 #include "pqc/pow.hpp"
+#include "pqc/serialization.hpp"
 
+#include <array>
 #include <span>
 #include <stdexcept>
 #include <string_view>
@@ -28,9 +30,34 @@ bool is_coinbase_transaction(
            previous.output_index == kCoinbaseOutputIndex;
 }
 
+Bytes coinbase_height_commitment(std::uint64_t height) {
+    constexpr std::array<Byte, 4> tag{
+        0x50, 0x51, 0x43, 0x42
+    };
+
+    ByteWriter writer;
+    writer.write_bytes(tag);
+    writer.write_u64_le(height);
+
+    return writer.bytes();
+}
+
+bool coinbase_has_height_commitment(
+    const Transaction& transaction,
+    std::uint64_t expected_height) {
+
+    if (!is_coinbase_transaction(transaction)) {
+        return false;
+    }
+
+    return transaction.inputs.front().public_key ==
+           coinbase_height_commitment(expected_height);
+}
+
 Transaction make_coinbase_transaction(
     std::uint64_t value,
-    const Hash256& destination) {
+    const Hash256& destination,
+    std::uint64_t height) {
 
     Transaction transaction;
 
@@ -43,7 +70,7 @@ Transaction make_coinbase_transaction(
     input.previous_output.output_index = kCoinbaseOutputIndex;
 
     // Coinbase inputs do not spend an existing output and have no signature.
-    input.public_key.clear();
+    input.public_key = coinbase_height_commitment(height);
     input.signature.clear();
 
     TransactionOutput output;
@@ -80,7 +107,8 @@ Block create_genesis_block(const ChainParameters& parameters) {
     genesis.transactions.push_back(
         make_coinbase_transaction(
             parameters.initial_block_subsidy,
-            genesis_destination()));
+            genesis_destination(),
+            0));
 
     genesis.header.merkle_root =
         genesis.computed_merkle_root();
