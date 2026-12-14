@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <utility>
+#include <vector>
 
 namespace pqc {
 
@@ -33,6 +35,17 @@ struct Coin {
     bool coinbase = false;
 };
 
+using UtxoEntry = Coin;
+
+struct UtxoUndo {
+    std::vector<std::pair<OutPoint, Coin>> spent;
+    std::vector<OutPoint> created;
+
+    [[nodiscard]] bool empty() const noexcept {
+        return spent.empty() && created.empty();
+    }
+};
+
 enum class UtxoError {
     kNone,
     kInvalidCoinbase,
@@ -45,7 +58,8 @@ enum class UtxoError {
     kOutputsExceedInputs,
     kDuplicateTransaction,
     kOutputAlreadyExists,
-    kExcessiveCoinbase
+    kExcessiveCoinbase,
+    kZeroOutputValue
 };
 
 [[nodiscard]] const char* utxo_error_message(
@@ -59,12 +73,22 @@ struct SpendSummary {
 
 class UtxoSet {
 public:
+    explicit UtxoSet(std::uint32_t coinbase_maturity = 10)
+        : coinbase_maturity_(coinbase_maturity) {}
+
     [[nodiscard]] std::size_t size() const noexcept;
     [[nodiscard]] bool contains(const OutPoint& outpoint) const;
 
     // The returned pointer is invalidated by subsequent UTXO mutations.
-    [[nodiscard]] const Coin* find(
+    [[nodiscard]] const UtxoEntry* find(
         const OutPoint& outpoint) const noexcept;
+
+    [[nodiscard]] UtxoError connect_block(
+        const Block& block,
+        std::uint64_t height,
+        UtxoUndo& undo);
+
+    void disconnect_tip(const UtxoUndo& undo);
 
     // Validates accounting and availability, but not signatures.
     [[nodiscard]] UtxoError validate_spend(
@@ -92,6 +116,7 @@ private:
         bool coinbase);
 
     std::map<OutPoint, Coin, OutPointLess> coins_;
+    std::uint32_t coinbase_maturity_;
 };
 
 } // namespace pqc
