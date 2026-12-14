@@ -334,3 +334,133 @@ TEST(BlockchainTest, DisconnectTipRestoresChainAndUtxoState) {
     EXPECT_EQ(restored->output.value, parameters.initial_block_subsidy);
     EXPECT_FALSE(chain.disconnect_tip());
 }
+
+TEST(BlockchainTest, RejectsCoinbaseAboveSubsidy) {
+    pqc::Blockchain chain;
+    auto invalid = make_child(chain.tip(), chain.parameters(), 1);
+    ++invalid.transactions.front().outputs.front().value;
+    remine(invalid);
+
+    const auto old_tip = chain.tip();
+    EXPECT_EQ(
+        chain.connect_block(invalid),
+        pqc::BlockError::kCoinbaseExceedsAllowance);
+    EXPECT_EQ(chain.height(), 0U);
+    EXPECT_EQ(chain.tip(), old_tip);
+    EXPECT_EQ(chain.utxo_size(), 1U);
+}
+
+TEST(BlockchainTest, AllowsCoinbaseToCollectActualFees) {
+    auto parameters = pqc::demo_chain_parameters();
+    parameters.coinbase_maturity = 0;
+    pqc::Blockchain chain(parameters);
+    const auto genesis_outpoint = coinbase_outpoint(chain.tip());
+    const auto subsidy = parameters.initial_block_subsidy;
+
+    auto child = make_child(chain.tip(), parameters, 1);
+    child.transactions.push_back(
+        make_test_spend(genesis_outpoint, subsidy - 100));
+    child.transactions.front().outputs.front().value = subsidy + 100;
+    remine(child);
+
+    EXPECT_EQ(chain.connect_block(child), pqc::BlockError::kNone);
+    EXPECT_EQ(chain.height(), 1U);
+}
+
+TEST(BlockchainTest, RejectsCoinbaseClaimingMoreThanActualFees) {
+    auto parameters = pqc::demo_chain_parameters();
+    parameters.coinbase_maturity = 0;
+    pqc::Blockchain chain(parameters);
+    const auto genesis_outpoint = coinbase_outpoint(chain.tip());
+    const auto subsidy = parameters.initial_block_subsidy;
+
+    auto invalid = make_child(chain.tip(), parameters, 1);
+    invalid.transactions.push_back(
+        make_test_spend(genesis_outpoint, subsidy - 100));
+    invalid.transactions.front().outputs.front().value = subsidy + 101;
+    remine(invalid);
+
+    const auto old_tip = chain.tip();
+    EXPECT_EQ(
+        chain.connect_block(invalid),
+        pqc::BlockError::kCoinbaseExceedsAllowance);
+    EXPECT_EQ(chain.height(), 0U);
+    EXPECT_EQ(chain.tip(), old_tip);
+    EXPECT_EQ(chain.utxo_size(), 1U);
+    ASSERT_NE(chain.find_utxo(genesis_outpoint), nullptr);
+}
+
+TEST(BlockchainTest, RejectsTimestampNotAfterMedianTimePast) {
+    pqc::Blockchain chain;
+    auto invalid = make_child(chain.tip(), chain.parameters(), 1);
+    invalid.header.timestamp = chain.tip().header.timestamp;
+    remine(invalid);
+
+    constexpr std::uint64_t validation_time =
+        pqc::kGenesisTimestamp + 1'000;
+
+    EXPECT_EQ(
+        chain.connect_block(invalid, validation_time),
+        pqc::BlockError::kTimestampNotAfterMedian);
+    EXPECT_EQ(chain.height(), 0U);
+    EXPECT_EQ(chain.utxo_size(), 1U);
+}
+
+TEST(BlockchainTest, RejectsTimestampTooFarInFuture) {
+    pqc::Blockchain chain;
+    auto invalid = make_child(chain.tip(), chain.parameters(), 1);
+    constexpr std::uint64_t validation_time =
+        pqc::kGenesisTimestamp + 1'000;
+    invalid.header.timestamp =
+        validation_time +
+        chain.parameters().max_future_block_time_seconds + 1;
+    remine(invalid);
+
+    EXPECT_EQ(
+        chain.connect_block(invalid, validation_time),
+        pqc::BlockError::kTimestampTooFarInFuture);
+    EXPECT_EQ(chain.height(), 0U);
+    EXPECT_EQ(chain.utxo_size(), 1U);
+}
+
+TEST(BlockchainTest, AcceptsTimestampExactlyAtFutureLimit) {
+    pqc::Blockchain chain;
+    auto valid = make_child(chain.tip(), chain.parameters(), 1);
+    constexpr std::uint64_t validation_time =
+        pqc::kGenesisTimestamp + 1'000;
+    valid.header.timestamp =
+        validation_time +
+        chain.parameters().max_future_block_time_seconds;
+    remine(valid);
+
+    EXPECT_EQ(
+        chain.connect_block(valid, validation_time),
+        pqc::BlockError::kNone);
+    EXPECT_EQ(chain.height(), 1U);
+}
+
+TEST(BlockchainTest, RejectsSerializedBlockAboveSizeLimit) {
+    auto parameters = pqc::demo_chain_parameters();
+    parameters.max_block_size_bytes = static_cast<std::uint32_t>(
+        pqc::create_genesis_block(parameters).serialize().size());
+    pqc::Blockchain chain(parameters);
+
+    auto oversized = make_child(chain.tip(), parameters, 1);
+    pqc::TransactionOutput additional_output;
+    additional_output.value = 1;
+    additional_output.address.fill(0x44);
+    oversized.transactions.front().outputs.push_back(additional_output);
+    remine(oversized);
+
+    ASSERT_GT(
+        oversized.serialize().size(),
+        parameters.max_block_size_bytes);
+
+    constexpr std::uint64_t validation_time =
+        pqc::kGenesisTimestamp + 1'000;
+    EXPECT_EQ(
+        chain.connect_block(oversized, validation_time),
+        pqc::BlockError::kBlockTooLarge);
+    EXPECT_EQ(chain.height(), 0U);
+    EXPECT_EQ(chain.utxo_size(), 1U);
+}
