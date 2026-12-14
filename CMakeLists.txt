@@ -33,6 +33,7 @@ add_library(pqc_core
     src/transaction.cpp
     src/transaction_auth.cpp
     src/utxo.cpp
+    src/wallet.cpp
 )
 add_library(pqc::core ALIAS pqc_core)
 
@@ -94,6 +95,7 @@ add_executable(pqc_tests
     tests/unit/transaction_auth_test.cpp
     tests/unit/transaction_test.cpp
     tests/unit/utxo_test.cpp
+    tests/unit/wallet_test.cpp
 )
 
     target_link_libraries(pqc_tests
