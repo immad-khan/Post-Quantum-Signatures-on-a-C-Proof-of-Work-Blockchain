@@ -56,5 +56,7 @@ This component does not yet verify:
 - Coinbase subsidy and collected fees
 - Block headers, Merkle roots, or proof of work
 
-Those checks remain separate. The UTXO set is not integrated into Blockchain
-yet; this milestone tests it independently.
+Those checks remain separate. The UTXO set is integrated into the in-memory
+active chain. Genesis creates the initial UTXO state, successful block
+connections update it atomically, and disconnecting the active tip restores
+the previous state using undo data.
