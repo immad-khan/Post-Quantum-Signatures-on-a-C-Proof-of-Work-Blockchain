@@ -29,6 +29,10 @@ const char* block_error_message(BlockError error) noexcept {
             return "block does not extend the active-chain tip";
         case BlockError::kUnexpectedDifficulty:
             return "block difficulty does not match its parent";
+        case BlockError::kInvalidCoinbaseHeight:
+            return "coinbase does not commit to the block height";
+        case BlockError::kUtxoValidationFailed:
+            return "block failed UTXO validation";
     }
 
     return "unknown block error";
@@ -65,7 +69,8 @@ BlockError validate_block_contents(const Block& block) {
 }
 
 Blockchain::Blockchain(ChainParameters parameters)
-    : parameters_(std::move(parameters)) {
+    : parameters_(std::move(parameters)),
+      utxo_(parameters_.coinbase_maturity) {
 
     Block genesis = create_genesis_block(parameters_);
 
@@ -77,7 +82,26 @@ Blockchain::Blockchain(ChainParameters parameters)
             block_error_message(error));
     }
 
+    if (!coinbase_has_height_commitment(
+            genesis.transactions.front(),
+            0)) {
+        throw std::logic_error(
+            "Genesis coinbase has an invalid height commitment");
+    }
+
+    UtxoUndo undo;
+
+    const auto utxo_error =
+        utxo_.connect_block(genesis, 0, undo);
+
+    if (utxo_error != UtxoError::kNone) {
+        throw std::logic_error(
+            std::string("Genesis UTXO initialization failed: ") +
+            utxo_error_message(utxo_error));
+    }
+
     blocks_.push_back(std::move(genesis));
+    undo_logs_.push_back(std::move(undo));
 }
 
 BlockError Blockchain::connect_block(const Block& block) {
@@ -97,8 +121,39 @@ BlockError Blockchain::connect_block(const Block& block) {
         return BlockError::kUnexpectedDifficulty;
     }
 
+    const auto next_height =
+        static_cast<std::uint64_t>(blocks_.size());
+
+    if (!coinbase_has_height_commitment(
+            block.transactions.front(),
+            next_height)) {
+        return BlockError::kInvalidCoinbaseHeight;
+    }
+
+    UtxoUndo undo;
+
+    const auto utxo_error =
+        utxo_.connect_block(block, next_height, undo);
+
+    if (utxo_error != UtxoError::kNone) {
+        return BlockError::kUtxoValidationFailed;
+    }
+
     blocks_.push_back(block);
+    undo_logs_.push_back(std::move(undo));
     return BlockError::kNone;
+}
+
+bool Blockchain::disconnect_tip() {
+    if (blocks_.size() <= 1) {
+        return false;
+    }
+
+    utxo_.disconnect_tip(undo_logs_.back());
+    undo_logs_.pop_back();
+    blocks_.pop_back();
+
+    return true;
 }
 
 std::size_t Blockchain::height() const noexcept {
@@ -116,6 +171,16 @@ const Block& Blockchain::block_at(std::size_t height) const {
 
 const ChainParameters& Blockchain::parameters() const noexcept {
     return parameters_;
+}
+
+std::size_t Blockchain::utxo_size() const noexcept {
+    return utxo_.size();
+}
+
+const UtxoEntry* Blockchain::find_utxo(
+    const OutPoint& outpoint) const noexcept {
+
+    return utxo_.find(outpoint);
 }
 
 } // namespace pqc
