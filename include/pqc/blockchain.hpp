@@ -2,6 +2,7 @@
 
 #include "pqc/block.hpp"
 #include "pqc/chain_params.hpp"
+#include "pqc/utxo.hpp"
 
 #include <cstddef>
 #include <vector>
@@ -17,7 +18,9 @@ enum class BlockError {
     kInvalidProofOfWork,
     kUnsupportedVersion,
     kWrongPreviousHash,
-    kUnexpectedDifficulty
+    kUnexpectedDifficulty,
+    kInvalidCoinbaseHeight,
+    kUtxoValidationFailed
 };
 
 [[nodiscard]] const char* block_error_message(
@@ -32,18 +35,29 @@ public:
     explicit Blockchain(
         ChainParameters parameters = demo_chain_parameters());
 
-    // Returns kNone after connecting the block.
-    // On failure, returns an error and leaves the chain unchanged.
+    // On failure, neither the active chain nor its UTXO state changes.
     [[nodiscard]] BlockError connect_block(const Block& block);
+
+    // Disconnects the active tip and restores its previous UTXO state.
+    // Genesis cannot be disconnected.
+    bool disconnect_tip();
 
     [[nodiscard]] std::size_t height() const noexcept;
     [[nodiscard]] const Block& tip() const noexcept;
     [[nodiscard]] const Block& block_at(std::size_t height) const;
     [[nodiscard]] const ChainParameters& parameters() const noexcept;
 
+    [[nodiscard]] std::size_t utxo_size() const noexcept;
+
+    // The returned pointer is invalidated by subsequent chain mutations.
+    [[nodiscard]] const UtxoEntry* find_utxo(
+        const OutPoint& outpoint) const noexcept;
+
 private:
     ChainParameters parameters_;
     std::vector<Block> blocks_;
+    UtxoSet utxo_;
+    std::vector<UtxoUndo> undo_logs_;
 };
 
 } // namespace pqc
