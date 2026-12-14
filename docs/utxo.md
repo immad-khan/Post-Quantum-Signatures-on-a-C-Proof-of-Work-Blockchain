@@ -22,6 +22,7 @@ The UTXO layer currently checks:
 - No input or output value overflow
 - Total output value does not exceed total input value
 - Newly created OutPoints do not already exist
+- Every regular input has a valid signature for its spent output and chain
 
 The difference between input and output value is the transaction fee.
 
@@ -49,11 +50,7 @@ chain order. They are internal trusted state, not untrusted network input.
 
 ## Current limits
 
-This component does not yet verify:
-
-- Public-key/address ownership
-- Digital signatures
-- Block headers, Merkle roots, or proof of work
+This component does not verify block headers, Merkle roots, or proof of work.
 
 Those checks remain separate. The UTXO set is integrated into the in-memory
 active chain. Genesis creates the initial UTXO state, successful block
