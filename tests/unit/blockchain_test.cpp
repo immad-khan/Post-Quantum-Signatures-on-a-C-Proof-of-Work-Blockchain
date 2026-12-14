@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 
@@ -29,7 +30,8 @@ void remine(pqc::Block& block) {
 
 pqc::Block make_child(
     const pqc::Block& parent,
-    const pqc::ChainParameters& parameters) {
+    const pqc::ChainParameters& parameters,
+    std::uint64_t height = 1) {
 
     pqc::Block child;
 
@@ -44,10 +46,34 @@ pqc::Block make_child(
     child.transactions.push_back(
         pqc::make_coinbase_transaction(
             parameters.initial_block_subsidy,
-            pqc::genesis_destination()));
+            pqc::genesis_destination(),
+            height));
 
     remine(child);
     return child;
+}
+
+pqc::Transaction make_test_spend(
+    const pqc::OutPoint& previous,
+    std::uint64_t value) {
+
+    pqc::Transaction transaction;
+    pqc::TransactionInput input;
+    input.previous_output = previous;
+    input.public_key = {0xaa};
+    input.signature = {0xbb};
+
+    pqc::TransactionOutput output;
+    output.value = value;
+    output.address.fill(0x77);
+
+    transaction.inputs.push_back(input);
+    transaction.outputs.push_back(output);
+    return transaction;
+}
+
+pqc::OutPoint coinbase_outpoint(const pqc::Block& block) {
+    return pqc::OutPoint{block.transactions.front().id(), 0};
 }
 
 } // namespace
@@ -74,7 +100,7 @@ TEST(BlockchainTest, ConnectsSequentialValidBlocks) {
         pqc::BlockError::kNone);
 
     const auto second = make_child(
-        chain.tip(), chain.parameters());
+        chain.tip(), chain.parameters(), 2);
 
     EXPECT_EQ(
         chain.connect_block(second),
@@ -222,4 +248,89 @@ TEST(BlockchainTest, RejectsUnsupportedVersion) {
         pqc::BlockError::kUnsupportedVersion);
 
     EXPECT_EQ(chain.height(), 0U);
+}
+
+TEST(BlockchainTest, TracksUniqueCoinbaseUtxosAcrossHeights) {
+    pqc::Blockchain chain;
+    const auto first = make_child(chain.tip(), chain.parameters(), 1);
+    ASSERT_EQ(chain.connect_block(first), pqc::BlockError::kNone);
+    const auto second = make_child(chain.tip(), chain.parameters(), 2);
+    ASSERT_EQ(chain.connect_block(second), pqc::BlockError::kNone);
+
+    EXPECT_NE(chain.find_utxo(coinbase_outpoint(chain.block_at(0))), nullptr);
+    EXPECT_NE(chain.find_utxo(coinbase_outpoint(first)), nullptr);
+    EXPECT_NE(chain.find_utxo(coinbase_outpoint(second)), nullptr);
+    EXPECT_EQ(chain.utxo_size(), 3U);
+}
+
+TEST(BlockchainTest, RejectsWrongCoinbaseHeightWithoutChangingState) {
+    pqc::Blockchain chain;
+    auto invalid = make_child(chain.tip(), chain.parameters(), 1);
+    invalid.transactions.front() = pqc::make_coinbase_transaction(
+        chain.parameters().initial_block_subsidy,
+        pqc::genesis_destination(),
+        99);
+    remine(invalid);
+
+    const auto old_tip = chain.tip();
+    EXPECT_EQ(
+        chain.connect_block(invalid),
+        pqc::BlockError::kInvalidCoinbaseHeight);
+    EXPECT_EQ(chain.height(), 0U);
+    EXPECT_EQ(chain.tip(), old_tip);
+    EXPECT_EQ(chain.utxo_size(), 1U);
+}
+
+TEST(BlockchainTest, RejectsUtxoFailureWithoutChangingChain) {
+    auto parameters = pqc::demo_chain_parameters();
+    parameters.coinbase_maturity = 0;
+    pqc::Blockchain chain(parameters);
+    const auto genesis_outpoint = coinbase_outpoint(chain.tip());
+    auto invalid = make_child(chain.tip(), chain.parameters(), 1);
+    invalid.transactions.push_back(make_test_spend(
+        genesis_outpoint,
+        parameters.initial_block_subsidy + 1));
+    remine(invalid);
+
+    const auto old_tip = chain.tip();
+    EXPECT_EQ(
+        chain.connect_block(invalid),
+        pqc::BlockError::kUtxoValidationFailed);
+    EXPECT_EQ(chain.height(), 0U);
+    EXPECT_EQ(chain.tip(), old_tip);
+    EXPECT_EQ(chain.utxo_size(), 1U);
+    EXPECT_NE(chain.find_utxo(genesis_outpoint), nullptr);
+}
+
+TEST(BlockchainTest, DisconnectTipRestoresChainAndUtxoState) {
+    auto parameters = pqc::demo_chain_parameters();
+    parameters.coinbase_maturity = 0;
+    pqc::Blockchain chain(parameters);
+    const auto genesis = chain.tip();
+    const auto genesis_outpoint = coinbase_outpoint(genesis);
+
+    auto child = make_child(chain.tip(), chain.parameters(), 1);
+    const auto payment = make_test_spend(
+        genesis_outpoint,
+        parameters.initial_block_subsidy - 10);
+    const pqc::OutPoint payment_outpoint{payment.id(), 0};
+    child.transactions.push_back(payment);
+    remine(child);
+
+    ASSERT_EQ(chain.connect_block(child), pqc::BlockError::kNone);
+    EXPECT_EQ(chain.height(), 1U);
+    EXPECT_EQ(chain.find_utxo(genesis_outpoint), nullptr);
+    EXPECT_NE(chain.find_utxo(payment_outpoint), nullptr);
+    EXPECT_EQ(chain.utxo_size(), 2U);
+
+    EXPECT_TRUE(chain.disconnect_tip());
+    EXPECT_EQ(chain.height(), 0U);
+    EXPECT_EQ(chain.tip(), genesis);
+    EXPECT_EQ(chain.utxo_size(), 1U);
+    EXPECT_EQ(chain.find_utxo(payment_outpoint), nullptr);
+
+    const auto* restored = chain.find_utxo(genesis_outpoint);
+    ASSERT_NE(restored, nullptr);
+    EXPECT_EQ(restored->output.value, parameters.initial_block_subsidy);
+    EXPECT_FALSE(chain.disconnect_tip());
 }
