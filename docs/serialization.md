@@ -325,6 +325,13 @@ The current block-connection checks are:
 6. The header has valid proof of work.
 7. The previous-block hash identifies the current active-chain tip.
 8. The child uses the same difficulty as its parent.
+9. The coinbase output total is at most the height-dependent subsidy plus
+   the actual fees supplied by the block's regular transactions.
+10. The serialized block size does not exceed the configured limit.
+11. The block timestamp is strictly greater than the median timestamp of up
+    to the previous 11 active-chain blocks.
+12. The block timestamp is no more than 7,200 seconds ahead of the supplied
+    validation time. Equality with this future limit is accepted.
 
 Difficulty is temporarily fixed. Retargeting will replace this rule later.
 
@@ -332,8 +339,19 @@ A failed connection does not modify the active chain.
 
 The current checks are deliberately incomplete. They do not yet establish
 transaction validity. In particular, signatures, UTXO existence, double
-spends, input/output values, subsidy amounts, maturity, timestamps, and block
-size are not validated by this component.
+spends, input/output values, and maturity are not validated by this component.
+
+## Timestamp validation
+
+For fewer than 11 previous blocks, all available active-chain blocks are
+used. For an even number of timestamps, the upper middle value is selected.
+
+Genesis is constructed deterministically and is not compared against the
+node's current wall clock. Subsequent blocks use the median-time and
+future-time rules above.
+
+Tests supply an explicit validation time. The normal node-facing overload
+uses the system clock.
 
 Forks, reorganizations, accumulated-work comparison, networking, and disk
 persistence are also later milestones. Restarting the executable currently
