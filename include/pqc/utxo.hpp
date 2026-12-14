@@ -44,11 +44,18 @@ struct UtxoUndo {
     [[nodiscard]] bool empty() const noexcept {
         return spent.empty() && created.empty();
     }
+
+    void clear() noexcept {
+        spent.clear();
+        created.clear();
+    }
 };
 
 enum class UtxoError {
     kNone,
-    kInvalidCoinbase,
+    kEmptyBlock,
+    kInvalidCoinbasePlacement,
+    kInvalidCoinbase = kInvalidCoinbasePlacement,
     kEmptyInputs,
     kEmptyOutputs,
     kDuplicateInput,
@@ -86,7 +93,8 @@ public:
     [[nodiscard]] UtxoError connect_block(
         const Block& block,
         std::uint64_t height,
-        UtxoUndo& undo);
+        UtxoUndo& undo,
+        std::uint64_t* total_fees = nullptr);
 
     void disconnect_tip(const UtxoUndo& undo);
 
@@ -105,10 +113,12 @@ public:
         const ChainParameters& parameters);
 
 private:
-    [[nodiscard]] UtxoError apply_block_in_place(
-        const Block& block,
+    [[nodiscard]] UtxoError apply_transaction(
+        const Transaction& transaction,
         std::uint64_t height,
-        const ChainParameters& parameters);
+        bool is_coinbase,
+        UtxoUndo& undo,
+        std::uint64_t& transaction_fee);
 
     [[nodiscard]] UtxoError add_outputs(
         const Transaction& transaction,
