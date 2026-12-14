@@ -104,10 +104,15 @@ Block create_genesis_block(const ChainParameters& parameters) {
         parameters.initial_difficulty_bits;
     genesis.header.nonce = 0;
 
+    const auto destination =
+        parameters.genesis_destination_override == Hash256{}
+            ? genesis_destination()
+            : parameters.genesis_destination_override;
+
     genesis.transactions.push_back(
         make_coinbase_transaction(
             parameters.initial_block_subsidy,
-            genesis_destination(),
+            destination,
             0));
 
     genesis.header.merkle_root =
