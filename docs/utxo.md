@@ -53,10 +53,20 @@ This component does not yet verify:
 
 - Public-key/address ownership
 - Digital signatures
-- Coinbase subsidy and collected fees
 - Block headers, Merkle roots, or proof of work
 
 Those checks remain separate. The UTXO set is integrated into the in-memory
 active chain. Genesis creates the initial UTXO state, successful block
 connections update it atomically, and disconnecting the active tip restores
 the previous state using undo data.
+
+## Fee reporting
+
+On a successful block connection, the UTXO layer can report the sum of all
+regular transaction fees. Coinbase transactions do not themselves contribute
+fees. The Blockchain component uses this value to limit the coinbase reward.
+
+A block connection is still atomic when fee reporting is enabled.
+
+Block timestamp and serialized-size checks are enforced by the Blockchain
+component before UTXO state is committed.
