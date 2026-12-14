@@ -387,3 +387,26 @@ TEST(UtxoSetTest, UndoHandlesTransactionsChainedInsideOneBlock) {
     EXPECT_EQ(restored->output.value, 50U);
     EXPECT_EQ(set.find(first_output(second_payment)), nullptr);
 }
+
+TEST(UtxoSetTest, ReportsActualTransactionFees) {
+    pqc::UtxoSet set(0);
+    const auto reward = coinbase(50, 1);
+    pqc::UtxoUndo initial_undo;
+
+    ASSERT_EQ(
+        set.connect_block(make_block({reward}), 0, initial_undo),
+        pqc::UtxoError::kNone);
+
+    const auto payment = spend(first_output(reward), 40, 2);
+    pqc::UtxoUndo undo;
+    std::uint64_t total_fees = 999;
+
+    EXPECT_EQ(
+        set.connect_block(
+            make_block({coinbase(50, 3), payment}),
+            1,
+            undo,
+            &total_fees),
+        pqc::UtxoError::kNone);
+    EXPECT_EQ(total_fees, 10U);
+}
