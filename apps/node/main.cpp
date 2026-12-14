@@ -26,7 +26,8 @@ pqc::Block mine_child(const pqc::Blockchain& chain) {
     block.transactions.push_back(
         pqc::make_coinbase_transaction(
             parameters.initial_block_subsidy,
-            pqc::genesis_destination()));
+            pqc::genesis_destination(),
+            static_cast<std::uint64_t>(chain.height() + 1)));
 
     block.header.merkle_root = block.computed_merkle_root();
 
@@ -70,6 +71,8 @@ int main() {
                   << pqc::to_hex(chain.tip().hash()) << '\n';
         std::cout << "Tip nonce: "
                   << chain.tip().header.nonce << '\n';
+        std::cout << "UTXO entries: "
+                  << chain.utxo_size() << '\n';
 
         return 0;
     } catch (const std::exception& error) {
