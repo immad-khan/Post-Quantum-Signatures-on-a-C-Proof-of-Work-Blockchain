@@ -21,12 +21,24 @@ TEST(CoinbaseTransactionTest, HasExpectedStructure) {
     EXPECT_EQ(
         coinbase.inputs[0].previous_output.output_index,
         pqc::kCoinbaseOutputIndex);
-    EXPECT_TRUE(coinbase.inputs[0].public_key.empty());
+    EXPECT_EQ(
+        coinbase.inputs[0].public_key,
+        pqc::coinbase_height_commitment(0));
     EXPECT_TRUE(coinbase.inputs[0].signature.empty());
 
     EXPECT_EQ(coinbase.outputs[0].value, 5'000'000'000ULL);
     EXPECT_EQ(coinbase.outputs[0].address, destination);
     EXPECT_NE(destination, pqc::Hash256{});
+
+    const auto height_seven = pqc::make_coinbase_transaction(
+        5'000'000'000ULL,
+        destination,
+        7);
+
+    EXPECT_EQ(
+        height_seven.inputs[0].public_key,
+        pqc::coinbase_height_commitment(7));
+    EXPECT_NE(height_seven.id(), coinbase.id());
 
     auto ordinary = coinbase;
     ordinary.inputs[0].previous_output.output_index = 0;
