@@ -149,7 +149,8 @@ Blockchain::Blockchain(ChainParameters parameters)
     std::uint64_t genesis_fees = 0;
 
     const auto utxo_error =
-        utxo_.connect_block(genesis, 0, undo, &genesis_fees);
+        utxo_.connect_block(
+            genesis, 0, parameters_, undo, &genesis_fees);
 
     if (utxo_error != UtxoError::kNone) {
         throw std::logic_error(
@@ -219,7 +220,7 @@ BlockError Blockchain::connect_block(
 
     const auto utxo_error =
         candidate_utxo.connect_block(
-            block, next_height, undo, &total_fees);
+            block, next_height, parameters_, undo, &total_fees);
 
     if (utxo_error != UtxoError::kNone) {
         return BlockError::kUtxoValidationFailed;
