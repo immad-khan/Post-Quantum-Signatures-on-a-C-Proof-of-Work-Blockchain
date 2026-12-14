@@ -20,7 +20,11 @@ enum class BlockError {
     kWrongPreviousHash,
     kUnexpectedDifficulty,
     kInvalidCoinbaseHeight,
-    kUtxoValidationFailed
+    kUtxoValidationFailed,
+    kCoinbaseExceedsAllowance,
+    kTimestampNotAfterMedian,
+    kTimestampTooFarInFuture,
+    kBlockTooLarge
 };
 
 [[nodiscard]] const char* block_error_message(
@@ -36,7 +40,13 @@ public:
         ChainParameters parameters = demo_chain_parameters());
 
     // On failure, neither the active chain nor its UTXO state changes.
+    // Uses the system clock for the future-timestamp check.
     [[nodiscard]] BlockError connect_block(const Block& block);
+
+    // Deterministic variant used by tests and callers with a known time.
+    [[nodiscard]] BlockError connect_block(
+        const Block& block,
+        std::uint64_t current_unix_time);
 
     // Disconnects the active tip and restores its previous UTXO state.
     // Genesis cannot be disconnected.
@@ -54,6 +64,8 @@ public:
         const OutPoint& outpoint) const noexcept;
 
 private:
+    [[nodiscard]] std::uint64_t median_time_past() const;
+
     ChainParameters parameters_;
     std::vector<Block> blocks_;
     UtxoSet utxo_;
