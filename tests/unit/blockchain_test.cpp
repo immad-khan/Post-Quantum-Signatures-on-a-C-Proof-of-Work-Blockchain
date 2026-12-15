@@ -2,6 +2,7 @@
 
 #include "pqc/genesis.hpp"
 #include "pqc/pow.hpp"
+#include "pqc/signature.hpp"
 
 #include <gtest/gtest.h>
 
@@ -53,15 +54,32 @@ pqc::Block make_child(
     return child;
 }
 
+const pqc::SignatureScheme& blockchain_test_scheme() {
+    static const auto scheme = pqc::make_secp256k1_scheme();
+    return *scheme;
+}
+
+const pqc::KeyPair& blockchain_test_keys() {
+    static const auto keys = blockchain_test_scheme().generate();
+    return keys;
+}
+
+pqc::Hash256 blockchain_test_address() {
+    return pqc::address_from_public_key(
+        pqc::SchemeId::kSecp256k1,
+        blockchain_test_keys().public_key);
+}
+
 pqc::Transaction make_test_spend(
     const pqc::OutPoint& previous,
-    std::uint64_t value) {
+    std::uint64_t value,
+    std::uint64_t spent_value) {
 
     pqc::Transaction transaction;
+    transaction.scheme_id = pqc::SchemeId::kSecp256k1;
     pqc::TransactionInput input;
     input.previous_output = previous;
-    input.public_key = {0xaa};
-    input.signature = {0xbb};
+    input.public_key = blockchain_test_keys().public_key;
 
     pqc::TransactionOutput output;
     output.value = value;
@@ -69,6 +87,9 @@ pqc::Transaction make_test_spend(
 
     transaction.inputs.push_back(input);
     transaction.outputs.push_back(output);
+    transaction.inputs[0].signature = pqc::sign_transaction_input(
+        blockchain_test_scheme(), blockchain_test_keys().secret_key,
+        pqc::demo_chain_parameters(), transaction, 0, spent_value);
     return transaction;
 }
 
@@ -284,12 +305,14 @@ TEST(BlockchainTest, RejectsWrongCoinbaseHeightWithoutChangingState) {
 TEST(BlockchainTest, RejectsUtxoFailureWithoutChangingChain) {
     auto parameters = pqc::demo_chain_parameters();
     parameters.coinbase_maturity = 0;
+    parameters.genesis_destination_override = blockchain_test_address();
     pqc::Blockchain chain(parameters);
     const auto genesis_outpoint = coinbase_outpoint(chain.tip());
     auto invalid = make_child(chain.tip(), chain.parameters(), 1);
     invalid.transactions.push_back(make_test_spend(
         genesis_outpoint,
-        parameters.initial_block_subsidy + 1));
+        parameters.initial_block_subsidy + 1,
+        parameters.initial_block_subsidy));
     remine(invalid);
 
     const auto old_tip = chain.tip();
@@ -305,6 +328,7 @@ TEST(BlockchainTest, RejectsUtxoFailureWithoutChangingChain) {
 TEST(BlockchainTest, DisconnectTipRestoresChainAndUtxoState) {
     auto parameters = pqc::demo_chain_parameters();
     parameters.coinbase_maturity = 0;
+    parameters.genesis_destination_override = blockchain_test_address();
     pqc::Blockchain chain(parameters);
     const auto genesis = chain.tip();
     const auto genesis_outpoint = coinbase_outpoint(genesis);
@@ -312,7 +336,8 @@ TEST(BlockchainTest, DisconnectTipRestoresChainAndUtxoState) {
     auto child = make_child(chain.tip(), chain.parameters(), 1);
     const auto payment = make_test_spend(
         genesis_outpoint,
-        parameters.initial_block_subsidy - 10);
+        parameters.initial_block_subsidy - 10,
+        parameters.initial_block_subsidy);
     const pqc::OutPoint payment_outpoint{payment.id(), 0};
     child.transactions.push_back(payment);
     remine(child);
@@ -353,13 +378,14 @@ TEST(BlockchainTest, RejectsCoinbaseAboveSubsidy) {
 TEST(BlockchainTest, AllowsCoinbaseToCollectActualFees) {
     auto parameters = pqc::demo_chain_parameters();
     parameters.coinbase_maturity = 0;
+    parameters.genesis_destination_override = blockchain_test_address();
     pqc::Blockchain chain(parameters);
     const auto genesis_outpoint = coinbase_outpoint(chain.tip());
     const auto subsidy = parameters.initial_block_subsidy;
 
     auto child = make_child(chain.tip(), parameters, 1);
     child.transactions.push_back(
-        make_test_spend(genesis_outpoint, subsidy - 100));
+        make_test_spend(genesis_outpoint, subsidy - 100, subsidy));
     child.transactions.front().outputs.front().value = subsidy + 100;
     remine(child);
 
@@ -370,13 +396,14 @@ TEST(BlockchainTest, AllowsCoinbaseToCollectActualFees) {
 TEST(BlockchainTest, RejectsCoinbaseClaimingMoreThanActualFees) {
     auto parameters = pqc::demo_chain_parameters();
     parameters.coinbase_maturity = 0;
+    parameters.genesis_destination_override = blockchain_test_address();
     pqc::Blockchain chain(parameters);
     const auto genesis_outpoint = coinbase_outpoint(chain.tip());
     const auto subsidy = parameters.initial_block_subsidy;
 
     auto invalid = make_child(chain.tip(), parameters, 1);
     invalid.transactions.push_back(
-        make_test_spend(genesis_outpoint, subsidy - 100));
+        make_test_spend(genesis_outpoint, subsidy - 100, subsidy));
     invalid.transactions.front().outputs.front().value = subsidy + 101;
     remine(invalid);
 
@@ -508,4 +535,67 @@ TEST(BlockchainTest, AdjustsAndEnforcesDifficultyAtScheduledBoundary) {
         chain.connect_block(adjusted, validation_time),
         pqc::BlockError::kNone);
     EXPECT_EQ(chain.height(), 20U);
+}
+
+TEST(BlockchainTest, RejectsUnsignedRegularTransaction) {
+    auto parameters = pqc::demo_chain_parameters();
+    parameters.coinbase_maturity = 0;
+    parameters.genesis_destination_override = blockchain_test_address();
+
+    pqc::Blockchain chain(parameters);
+    auto block = make_child(chain.tip(), parameters, 1);
+    auto transaction = make_test_spend(
+        coinbase_outpoint(chain.tip()),
+        parameters.initial_block_subsidy - 1,
+        parameters.initial_block_subsidy);
+    transaction.inputs.front().signature.clear();
+    block.transactions.push_back(transaction);
+    remine(block);
+
+    const auto old_tip = chain.tip();
+    EXPECT_EQ(chain.connect_block(block), pqc::BlockError::kUtxoValidationFailed);
+    EXPECT_EQ(chain.height(), 0U);
+    EXPECT_EQ(chain.tip(), old_tip);
+    EXPECT_EQ(chain.utxo_size(), 1U);
+}
+
+TEST(BlockchainTest, RejectsSignatureFromWrongPrivateKey) {
+    auto parameters = pqc::demo_chain_parameters();
+    parameters.coinbase_maturity = 0;
+    parameters.genesis_destination_override = blockchain_test_address();
+
+    pqc::Blockchain chain(parameters);
+    auto block = make_child(chain.tip(), parameters, 1);
+    auto transaction = make_test_spend(
+        coinbase_outpoint(chain.tip()),
+        parameters.initial_block_subsidy - 1,
+        parameters.initial_block_subsidy);
+    const auto attacker_keys = blockchain_test_scheme().generate();
+    transaction.inputs.front().signature = pqc::sign_transaction_input(
+        blockchain_test_scheme(), attacker_keys.secret_key, parameters,
+        transaction, 0, parameters.initial_block_subsidy);
+    block.transactions.push_back(transaction);
+    remine(block);
+
+    EXPECT_EQ(chain.connect_block(block), pqc::BlockError::kUtxoValidationFailed);
+    EXPECT_EQ(chain.height(), 0U);
+    EXPECT_NE(chain.find_utxo(coinbase_outpoint(chain.tip())), nullptr);
+}
+
+TEST(BlockchainTest, AcceptsProperlySignedGenesisSpend) {
+    auto parameters = pqc::demo_chain_parameters();
+    parameters.coinbase_maturity = 0;
+    parameters.genesis_destination_override = blockchain_test_address();
+
+    pqc::Blockchain chain(parameters);
+    auto block = make_child(chain.tip(), parameters, 1);
+    block.transactions.push_back(make_test_spend(
+        coinbase_outpoint(chain.tip()),
+        parameters.initial_block_subsidy - 1,
+        parameters.initial_block_subsidy));
+    remine(block);
+
+    EXPECT_EQ(chain.connect_block(block), pqc::BlockError::kNone);
+    EXPECT_EQ(chain.height(), 1U);
+    EXPECT_EQ(chain.find_utxo(coinbase_outpoint(chain.block_at(0))), nullptr);
 }
