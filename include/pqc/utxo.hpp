@@ -60,13 +60,15 @@ enum class UtxoError {
     kEmptyOutputs,
     kDuplicateInput,
     kMissingInput,
+    kMissingOutput = kMissingInput,
     kImmatureCoinbase,
     kValueOverflow,
     kOutputsExceedInputs,
     kDuplicateTransaction,
     kOutputAlreadyExists,
     kExcessiveCoinbase,
-    kZeroOutputValue
+    kZeroOutputValue,
+    kAuthorizationFailed
 };
 
 [[nodiscard]] const char* utxo_error_message(
@@ -93,6 +95,7 @@ public:
     [[nodiscard]] UtxoError connect_block(
         const Block& block,
         std::uint64_t height,
+        const ChainParameters& parameters,
         UtxoUndo& undo,
         std::uint64_t* total_fees = nullptr);
 
@@ -117,6 +120,7 @@ private:
         const Transaction& transaction,
         std::uint64_t height,
         bool is_coinbase,
+        const ChainParameters& parameters,
         UtxoUndo& undo,
         std::uint64_t& transaction_fee);
 
