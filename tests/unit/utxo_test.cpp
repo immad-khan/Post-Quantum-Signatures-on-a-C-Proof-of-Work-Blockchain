@@ -1,28 +1,40 @@
 #include "pqc/utxo.hpp"
 
 #include "pqc/genesis.hpp"
+#include "pqc/signature.hpp"
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <map>
 #include <utility>
 #include <vector>
 
 namespace {
 
-pqc::Hash256 destination(pqc::Byte tag) {
-    pqc::Hash256 result{};
-    result.fill(tag);
-    return result;
+const pqc::SignatureScheme& test_scheme() {
+    static const auto scheme = pqc::make_secp256k1_scheme();
+    return *scheme;
+}
+
+struct TestWallet {
+    pqc::KeyPair keys = test_scheme().generate();
+    pqc::Hash256 address = pqc::address_from_public_key(
+        pqc::SchemeId::kSecp256k1, keys.public_key);
+};
+
+TestWallet& wallet_for_tag(pqc::Byte tag) {
+    static std::map<pqc::Byte, TestWallet> wallets;
+    auto [iterator, inserted] = wallets.try_emplace(tag);
+    (void)inserted;
+    return iterator->second;
 }
 
 pqc::Transaction coinbase(
     std::uint64_t value,
     pqc::Byte tag) {
 
-    return pqc::make_coinbase_transaction(
-        value,
-        destination(tag));
+    return pqc::make_coinbase_transaction(value, wallet_for_tag(tag).address);
 }
 
 pqc::OutPoint first_output(
@@ -34,23 +46,28 @@ pqc::OutPoint first_output(
 pqc::Transaction spend(
     const pqc::OutPoint& previous,
     std::uint64_t value,
-    pqc::Byte tag) {
+    const TestWallet& spender,
+    std::uint64_t spent_value,
+    pqc::Byte tag = 0x77) {
 
     pqc::Transaction transaction;
+    transaction.scheme_id = pqc::SchemeId::kSecp256k1;
 
     pqc::TransactionInput input;
     input.previous_output = previous;
 
-    // Ownership and signatures are intentionally not checked by this layer.
-    input.public_key = {0xaa};
-    input.signature = {0xbb};
+    input.public_key = spender.keys.public_key;
 
     pqc::TransactionOutput output;
     output.value = value;
-    output.address = destination(tag);
+    output.address = wallet_for_tag(tag).address;
 
     transaction.inputs.push_back(input);
     transaction.outputs.push_back(output);
+
+    transaction.inputs[0].signature = pqc::sign_transaction_input(
+        test_scheme(), spender.keys.secret_key,
+        pqc::demo_chain_parameters(), transaction, 0, spent_value);
 
     return transaction;
 }
@@ -72,7 +89,8 @@ TEST(UtxoSetTest, CreatesAndRollsBackCoinbaseOutput) {
     pqc::UtxoUndo undo;
 
     EXPECT_EQ(
-        set.connect_block(block, 0, undo),
+        set.connect_block(block, 0,
+            pqc::demo_chain_parameters(), undo),
         pqc::UtxoError::kNone);
 
     ASSERT_EQ(set.size(), 1U);
@@ -100,7 +118,7 @@ TEST(UtxoSetTest, RejectsMissingPreviousOutputAtomically) {
     const auto invalid = spend(
         pqc::OutPoint{missing_id, 0},
         1,
-        2);
+        wallet_for_tag(1), 50, 2);
 
     const auto block = make_block({
         coinbase(50, 1),
@@ -110,7 +128,8 @@ TEST(UtxoSetTest, RejectsMissingPreviousOutputAtomically) {
     pqc::UtxoUndo undo;
 
     EXPECT_EQ(
-        set.connect_block(block, 10, undo),
+        set.connect_block(block, 10,
+            pqc::demo_chain_parameters(), undo),
         pqc::UtxoError::kMissingOutput);
 
     EXPECT_EQ(set.size(), 0U);
@@ -127,13 +146,14 @@ TEST(UtxoSetTest, EnforcesCoinbaseMaturity) {
         set.connect_block(
             make_block({reward}),
             0,
+            pqc::demo_chain_parameters(),
             initial_undo),
         pqc::UtxoError::kNone);
 
     const auto attempted_spend = spend(
         first_output(reward),
         40,
-        2);
+        wallet_for_tag(1), 50, 2);
 
     pqc::UtxoUndo undo;
 
@@ -144,6 +164,7 @@ TEST(UtxoSetTest, EnforcesCoinbaseMaturity) {
                 attempted_spend
             }),
             9,
+            pqc::demo_chain_parameters(),
             undo),
         pqc::UtxoError::kImmatureCoinbase);
 
@@ -161,13 +182,14 @@ TEST(UtxoSetTest, SpendsMatureCoinbaseAndCreatesNewOutput) {
         set.connect_block(
             make_block({reward}),
             0,
+            pqc::demo_chain_parameters(),
             initial_undo),
         pqc::UtxoError::kNone);
 
     const auto payment = spend(
         first_output(reward),
         40,
-        2); // Remaining 10 base units are the fee.
+        wallet_for_tag(1), 50, 2); // Remaining 10 base units are the fee.
 
     pqc::UtxoUndo undo;
 
@@ -178,6 +200,7 @@ TEST(UtxoSetTest, SpendsMatureCoinbaseAndCreatesNewOutput) {
                 payment
             }),
             10,
+            pqc::demo_chain_parameters(),
             undo),
         pqc::UtxoError::kNone);
 
@@ -202,15 +225,19 @@ TEST(UtxoSetTest, RejectsDuplicateInputWithinTransaction) {
         set.connect_block(
             make_block({reward}),
             0,
+            pqc::demo_chain_parameters(),
             initial_undo),
         pqc::UtxoError::kNone);
 
     auto duplicate = spend(
         first_output(reward),
         40,
-        2);
+        wallet_for_tag(1), 50, 2);
 
     duplicate.inputs.push_back(duplicate.inputs.front());
+    duplicate.inputs[0].signature = pqc::sign_transaction_input(
+        test_scheme(), wallet_for_tag(1).keys.secret_key,
+        pqc::demo_chain_parameters(), duplicate, 0, 50);
 
     pqc::UtxoUndo undo;
 
@@ -221,6 +248,7 @@ TEST(UtxoSetTest, RejectsDuplicateInputWithinTransaction) {
                 duplicate
             }),
             1,
+            pqc::demo_chain_parameters(),
             undo),
         pqc::UtxoError::kDuplicateInput);
 
@@ -237,18 +265,19 @@ TEST(UtxoSetTest, RejectsBlockDoubleSpendWithoutPartialChanges) {
         set.connect_block(
             make_block({reward}),
             0,
+            pqc::demo_chain_parameters(),
             initial_undo),
         pqc::UtxoError::kNone);
 
     const auto first_spend = spend(
         first_output(reward),
         40,
-        2);
+        wallet_for_tag(1), 50, 2);
 
     const auto conflicting_spend = spend(
         first_output(reward),
         30,
-        4);
+        wallet_for_tag(1), 50, 4);
 
     pqc::UtxoUndo undo;
 
@@ -260,6 +289,7 @@ TEST(UtxoSetTest, RejectsBlockDoubleSpendWithoutPartialChanges) {
                 conflicting_spend
             }),
             1,
+            pqc::demo_chain_parameters(),
             undo),
         pqc::UtxoError::kMissingOutput);
 
@@ -279,13 +309,14 @@ TEST(UtxoSetTest, RejectsOverspending) {
         set.connect_block(
             make_block({reward}),
             0,
+            pqc::demo_chain_parameters(),
             initial_undo),
         pqc::UtxoError::kNone);
 
     const auto overspend = spend(
         first_output(reward),
         51,
-        2);
+        wallet_for_tag(1), 50, 2);
 
     pqc::UtxoUndo undo;
 
@@ -296,6 +327,7 @@ TEST(UtxoSetTest, RejectsOverspending) {
                 overspend
             }),
             1,
+            pqc::demo_chain_parameters(),
             undo),
         pqc::UtxoError::kOutputsExceedInputs);
 
@@ -312,13 +344,14 @@ TEST(UtxoSetTest, RejectsZeroValuedOutput) {
         set.connect_block(
             make_block({reward}),
             0,
+            pqc::demo_chain_parameters(),
             initial_undo),
         pqc::UtxoError::kNone);
 
     const auto zero_output = spend(
         first_output(reward),
         0,
-        2);
+        wallet_for_tag(1), 50, 2);
 
     pqc::UtxoUndo undo;
 
@@ -329,6 +362,7 @@ TEST(UtxoSetTest, RejectsZeroValuedOutput) {
                 zero_output
             }),
             1,
+            pqc::demo_chain_parameters(),
             undo),
         pqc::UtxoError::kZeroOutputValue);
 
@@ -345,19 +379,20 @@ TEST(UtxoSetTest, UndoHandlesTransactionsChainedInsideOneBlock) {
         set.connect_block(
             make_block({initial_reward}),
             0,
+            pqc::demo_chain_parameters(),
             initial_undo),
         pqc::UtxoError::kNone);
 
     const auto first_payment = spend(
         first_output(initial_reward),
         40,
-        2);
+        wallet_for_tag(1), 50, 2);
 
     // Spend an ordinary output created earlier in the same block.
     const auto second_payment = spend(
         first_output(first_payment),
         30,
-        4);
+        wallet_for_tag(2), 40, 4);
 
     const auto block = make_block({
         coinbase(50, 5),
@@ -368,7 +403,8 @@ TEST(UtxoSetTest, UndoHandlesTransactionsChainedInsideOneBlock) {
     pqc::UtxoUndo undo;
 
     ASSERT_EQ(
-        set.connect_block(block, 1, undo),
+        set.connect_block(block, 1,
+            pqc::demo_chain_parameters(), undo),
         pqc::UtxoError::kNone);
 
     EXPECT_EQ(set.find(first_output(initial_reward)), nullptr);
@@ -394,10 +430,12 @@ TEST(UtxoSetTest, ReportsActualTransactionFees) {
     pqc::UtxoUndo initial_undo;
 
     ASSERT_EQ(
-        set.connect_block(make_block({reward}), 0, initial_undo),
+        set.connect_block(make_block({reward}), 0,
+            pqc::demo_chain_parameters(), initial_undo),
         pqc::UtxoError::kNone);
 
-    const auto payment = spend(first_output(reward), 40, 2);
+    const auto payment = spend(
+        first_output(reward), 40, wallet_for_tag(1), 50, 2);
     pqc::UtxoUndo undo;
     std::uint64_t total_fees = 999;
 
@@ -405,6 +443,7 @@ TEST(UtxoSetTest, ReportsActualTransactionFees) {
         set.connect_block(
             make_block({coinbase(50, 3), payment}),
             1,
+            pqc::demo_chain_parameters(),
             undo,
             &total_fees),
         pqc::UtxoError::kNone);
