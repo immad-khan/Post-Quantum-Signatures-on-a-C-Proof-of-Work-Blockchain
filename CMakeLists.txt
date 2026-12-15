@@ -13,6 +13,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(OpenSSL 3.0 REQUIRED)
+find_package(secp256k1 CONFIG REQUIRED)
 
 add_library(pqc_core
     src/block.cpp
@@ -24,7 +25,10 @@ add_library(pqc_core
     src/genesis.cpp
     src/merkle.cpp
     src/pow.cpp
+    src/random.cpp
+    src/secp256k1_scheme.cpp
     src/serialization.cpp
+    src/signature.cpp
     src/subsidy.cpp
     src/transaction.cpp
     src/utxo.cpp
@@ -39,6 +43,7 @@ target_include_directories(pqc_core
 target_link_libraries(pqc_core
     PUBLIC
         OpenSSL::Crypto
+        secp256k1::secp256k1
 )
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -76,12 +81,14 @@ add_executable(pqc_tests
     tests/unit/block_header_test.cpp
     tests/unit/block_test.cpp
     tests/unit/blockchain_test.cpp
+    tests/unit/chain_params_test.cpp
     tests/unit/difficulty_test.cpp
     tests/unit/genesis_test.cpp
     tests/unit/merkle_test.cpp
     tests/unit/pow_test.cpp
     tests/unit/serialization_test.cpp
     tests/unit/sha256_test.cpp
+    tests/unit/signature_test.cpp
     tests/unit/subsidy_test.cpp
     tests/unit/transaction_test.cpp
     tests/unit/utxo_test.cpp
