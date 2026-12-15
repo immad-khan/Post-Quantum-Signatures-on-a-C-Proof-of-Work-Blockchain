@@ -31,6 +31,7 @@ add_library(pqc_core
     src/signature.cpp
     src/subsidy.cpp
     src/transaction.cpp
+    src/transaction_auth.cpp
     src/utxo.cpp
 )
 add_library(pqc::core ALIAS pqc_core)
@@ -90,6 +91,7 @@ add_executable(pqc_tests
     tests/unit/sha256_test.cpp
     tests/unit/signature_test.cpp
     tests/unit/subsidy_test.cpp
+    tests/unit/transaction_auth_test.cpp
     tests/unit/transaction_test.cpp
     tests/unit/utxo_test.cpp
 )
