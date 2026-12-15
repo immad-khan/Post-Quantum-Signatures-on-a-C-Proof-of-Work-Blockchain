@@ -1,6 +1,7 @@
 #include "pqc/utxo.hpp"
 
 #include "pqc/genesis.hpp"
+#include "pqc/transaction_auth.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -33,6 +34,7 @@ const char* utxo_error_message(UtxoError error) noexcept {
         case UtxoError::kOutputAlreadyExists: return "transaction would overwrite an existing UTXO";
         case UtxoError::kExcessiveCoinbase: return "coinbase claims more than subsidy plus fees";
         case UtxoError::kZeroOutputValue: return "transaction contains a zero-valued output";
+        case UtxoError::kAuthorizationFailed: return "transaction input authorization failed";
     }
     return "unknown UTXO error";
 }
@@ -109,6 +111,7 @@ UtxoError UtxoSet::apply_transaction(
     const Transaction& transaction,
     std::uint64_t height,
     bool is_coinbase,
+    const ChainParameters& parameters,
     UtxoUndo& undo,
     std::uint64_t& transaction_fee) {
     transaction_fee = 0;
@@ -129,10 +132,49 @@ UtxoError UtxoSet::apply_transaction(
         return UtxoError::kNone;
     }
 
+    if (transaction.inputs.empty()) return UtxoError::kEmptyInputs;
+    if (transaction.outputs.empty()) return UtxoError::kEmptyOutputs;
+
     SpendSummary summary;
-    auto error = validate_spend(
-        transaction, height, coinbase_maturity_, summary);
-    if (error != UtxoError::kNone) return error;
+    for (const auto& output : transaction.outputs) {
+        if (output.value == 0) return UtxoError::kZeroOutputValue;
+        if (addition_would_overflow(summary.output_value, output.value)) {
+            return UtxoError::kValueOverflow;
+        }
+        summary.output_value += output.value;
+    }
+
+    std::set<OutPoint, OutPointLess> seen_inputs;
+    for (std::size_t input_index = 0;
+         input_index < transaction.inputs.size();
+         ++input_index) {
+        const auto& input = transaction.inputs[input_index];
+        const auto& outpoint = input.previous_output;
+        if (!seen_inputs.insert(outpoint).second) return UtxoError::kDuplicateInput;
+        const auto iterator = coins_.find(outpoint);
+        if (iterator == coins_.end()) return UtxoError::kMissingInput;
+        const auto& coin = iterator->second;
+
+        const auto authorization = verify_transaction_input_authorization(
+            parameters, transaction, input_index, coin.output);
+        if (authorization != AuthorizationError::kNone) {
+            return UtxoError::kAuthorizationFailed;
+        }
+
+        if (coin.coinbase &&
+            (height < coin.created_height ||
+             height - coin.created_height < coinbase_maturity_)) {
+            return UtxoError::kImmatureCoinbase;
+        }
+        if (addition_would_overflow(summary.input_value, coin.output.value)) {
+            return UtxoError::kValueOverflow;
+        }
+        summary.input_value += coin.output.value;
+    }
+    if (summary.output_value > summary.input_value) {
+        return UtxoError::kOutputsExceedInputs;
+    }
+    summary.fee = summary.input_value - summary.output_value;
 
     for (const auto& input : transaction.inputs) {
         const auto iterator = coins_.find(input.previous_output);
@@ -160,6 +202,7 @@ UtxoError UtxoSet::apply_transaction(
 UtxoError UtxoSet::connect_block(
     const Block& block,
     std::uint64_t height,
+    const ChainParameters& parameters,
     UtxoUndo& undo,
     std::uint64_t* total_fees) {
     undo.clear();
@@ -185,7 +228,7 @@ UtxoError UtxoSet::connect_block(
 
         std::uint64_t transaction_fee = 0;
         const auto error = working.apply_transaction(
-            block.transactions[i], height, i == 0,
+            block.transactions[i], height, i == 0, parameters,
             working_undo, transaction_fee);
         if (error != UtxoError::kNone) return error;
         if (transaction_fee > kMaxValue - working_fees) {
@@ -214,7 +257,7 @@ UtxoError UtxoSet::apply_block(
     UtxoSet candidate = *this;
     candidate.coinbase_maturity_ = parameters.coinbase_maturity;
     UtxoUndo undo;
-    const auto error = candidate.connect_block(block, height, undo);
+    const auto error = candidate.connect_block(block, height, parameters, undo);
     if (error == UtxoError::kNone) *this = std::move(candidate);
     return error;
 }
