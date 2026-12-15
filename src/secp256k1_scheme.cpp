@@ -1,4 +1,5 @@
 #include "pqc/signature.hpp"
+#include "pqc/random.hpp"
 
 #include <secp256k1.h>
 
@@ -40,10 +41,7 @@ public:
         KeyPair pair;
         pair.secret_key.resize(32);
 
-        // OS randomness through libsecp256k1's randomization is not a
-        // key-generation API, so use OpenSSL for secret generation.
-        // The wallet will later encrypt this material at rest.
-        extern bool fill_random_bytes(std::span<Byte>);
+        // The wallet will encrypt secret keys at rest in a later milestone.
 
         for (int attempts = 0; attempts < 128; ++attempts) {
             if (!fill_random_bytes(pair.secret_key)) {
